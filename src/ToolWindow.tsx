@@ -23,6 +23,10 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
   const [openTools, setOpenTools] = useState<LaunchableTool[]>([]);
   const [openingTool, setOpeningTool] = useState<LaunchableTool | null>(null);
+  const sendCpuAction = (action: "run" | "pause" | "step" | "step-back" | "reset") => {
+    void emitTo("main", "cpu-tool-action", action)
+      .catch((error: unknown) => console.error(`Unable to ${action} the emulator from the CPU window.`, error));
+  };
 
   const refreshOpenTools = async () => {
     const [consoleWindow, memoryWindow] = await Promise.all([
@@ -133,6 +137,11 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       {name === "CPU" ? (
         <CpuPanel
           snap={snap}
+          onRun={() => sendCpuAction("run")}
+          onPause={() => sendCpuAction("pause")}
+          onStep={() => sendCpuAction("step")}
+          onStepBack={() => sendCpuAction("step-back")}
+          onReset={() => sendCpuAction("reset")}
           openTools={openTools}
           launchingTool={openingTool}
           onLaunchTool={launchTool}

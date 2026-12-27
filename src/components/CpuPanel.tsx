@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Binary, Flag } from "lucide-react";
+import { Binary, Flag, Pause, Play, RotateCcw, StepBack, StepForward } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
 import { cn, hex, groupBin } from "../utils";
 
@@ -243,11 +243,21 @@ function FlagCell({ on, changeKey }: { on: number; changeKey: number }) {
 
 export default function CpuPanel({
   snap,
+  onRun,
+  onPause,
+  onStep,
+  onStepBack,
+  onReset,
   openTools = [],
   onLaunchTool,
   launchingTool = null,
 }: {
   snap: Snapshot;
+  onRun?: () => void;
+  onPause?: () => void;
+  onStep?: () => void;
+  onStepBack?: () => void;
+  onReset?: () => void;
   openTools?: Array<"Console" | "Memory">;
   onLaunchTool?: (tool: "Console" | "Memory") => void;
   launchingTool?: "Console" | "Memory" | null;
@@ -256,18 +266,70 @@ export default function CpuPanel({
   const r = snap.regs; // AX CX DX BX SP BP SI DI
   const s = snap.segs; // ES CS SS DS
   const changeKey = snap.cycles;
+  const running = snap.status === "running";
+  const waiting = snap.status === "waiting";
 
   return (
     <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
-      <header className="flex items-center justify-end border-b border-white/[0.05] px-3 py-1">
+      <header className="flex items-center gap-1 border-b border-white/[0.05] px-2 py-1">
+        {running ? (
+          <button
+            type="button"
+            onClick={onPause}
+            disabled={!onPause}
+            title="Pause"
+            className="flex h-[24px] items-center gap-1 rounded border border-amber-400/25 px-2 font-mono text-[9px] text-amber-300 enabled:hover:bg-amber-500/10 disabled:opacity-40"
+          >
+            <Pause size={10} /> Pause
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onRun}
+            disabled={!onRun || waiting}
+            title={snap.status === "paused" ? "Resume" : "Run"}
+            className="flex h-[24px] items-center gap-1 rounded border border-emerald-400/25 px-2 font-mono text-[9px] text-emerald-300 enabled:hover:bg-emerald-500/10 disabled:opacity-40"
+          >
+            <Play size={10} /> {snap.status === "paused" ? "Resume" : "Run"}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onStepBack}
+          disabled={!onStepBack || running || waiting || !snap.canStepBack}
+          title="Step back"
+          className="grid h-[24px] w-[26px] place-items-center rounded border border-white/10 text-zinc-400 enabled:hover:text-zinc-100 disabled:opacity-40"
+        >
+          <StepBack size={11} />
+        </button>
+        <button
+          type="button"
+          onClick={onStep}
+          disabled={!onStep || running || waiting}
+          title="Step"
+          className="grid h-[24px] w-[26px] place-items-center rounded border border-white/10 text-zinc-400 enabled:hover:text-zinc-100 disabled:opacity-40"
+        >
+          <StepForward size={11} />
+        </button>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!onReset}
+          title="Reset"
+          className="grid h-[24px] w-[26px] place-items-center rounded border border-white/10 text-zinc-400 enabled:hover:text-zinc-100 disabled:opacity-40"
+        >
+          <RotateCcw size={11} />
+        </button>
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={() => setBinMode((v) => !v)}
             className={cn(
               "flex h-[22px] items-center gap-1 rounded border px-1.5 font-mono text-[9px] font-bold transition-colors",
               binMode
                 ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
-                : "border-white/10 text-zinc-500 hover:text-zinc-300"
+                : "border-white/10 text-zinc-500 hover:text-zinc-300",
+              "ml-1"
             )}
           >
             <Binary size={9} />

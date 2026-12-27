@@ -38,3 +38,7 @@ Features supported out-of-the-box:
 ## Emulator backend
 
 The emulator core is implemented in Rust under `src-tauri/src/emulator/`: assembly and operand parsing, CPU execution, and machine state are separate modules. The React UI communicates with the core through Tauri commands; `src/editor/asm8086.ts` contains only editor highlighting and completion metadata.
+
+## Building
+
+Run `npm run tauri:build` to build the app and then remove Rust build caches. The generated installers in `src-tauri/target/release/bundle/` are preserved.

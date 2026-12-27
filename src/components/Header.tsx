@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import {
-  Play, Pause, StepForward, StepBack, RotateCcw, Hammer, File, FolderOpen, Download, ChevronDown,
+  Hammer, File, FolderOpen, Download, ChevronDown,
   Gauge, Check, ChevronRight, ArrowLeft, Info, X,
   Settings, Sun, Moon, Monitor, Minus, Plus, RefreshCw,
 } from "lucide-react";
-import type { Snapshot } from "../emulator/machine";
 import type { Example } from "../examples";
 import { cn, fmtSpeed } from "../utils";
 
@@ -74,22 +73,7 @@ function Btn({ icon, label, onClick, disabled, variant = "ghost", pulse }: BtnPr
   );
 }
 
-const STATUS_STYLE: Record<string, { dot: string; text: string; label: string }> = {
-  idle: { dot: "bg-zinc-400", text: "text-zinc-400 border-white/10 bg-white/[0.04]", label: "READY" },
-  running: { dot: "bg-emerald-400 dot-pulse", text: "text-emerald-300 border-emerald-400/30 bg-emerald-500/10", label: "RUNNING" },
-  paused: { dot: "bg-amber-400", text: "text-amber-300 border-amber-400/30 bg-amber-500/10", label: "PAUSED" },
-  waiting: { dot: "bg-sky-400 dot-pulse", text: "text-sky-300 border-sky-400/30 bg-sky-500/10", label: "INPUT" },
-  halted: { dot: "bg-zinc-500", text: "text-zinc-400 border-white/10 bg-white/[0.04]", label: "HALTED" },
-  error: { dot: "bg-red-400 dot-pulse", text: "text-red-300 border-red-400/30 bg-red-500/10", label: "ERROR" },
-};
-
 interface Props {
-  snap: Snapshot;
-  onRun: () => void;
-  onPause: () => void;
-  onStep: () => void;
-  onStepBack: () => void;
-  onReset: () => void;
   onAssemble: () => void;
   speeds: number[];
   speedIdx: number;
@@ -132,10 +116,6 @@ export default function Header(p: Props) {
       close: () => Promise<void>;
     }>;
   } | null>(null);
-  const st = STATUS_STYLE[p.snap.status];
-  const running = p.snap.status === "running";
-  const waiting = p.snap.status === "waiting";
-
   useEffect(() => {
     getVersion()
       .then(setAppVersion)
@@ -294,40 +274,7 @@ export default function Header(p: Props) {
       <div className="topbar-divider mx-1 h-5 w-px shrink-0 bg-[var(--app-border)] sm:mx-2" />
 
       <div className="topbar-controls flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        {running ? (
-          <Btn icon={<Pause size={13} />} label="Pause" onClick={p.onPause} variant="warn" />
-        ) : (
-          <Btn
-            icon={<Play size={13} />}
-            label={p.snap.status === "paused" ? "Resume" : "Run"}
-            onClick={p.onRun}
-            variant="run"
-            disabled={waiting}
-          />
-        )}
-        <div className="topbar-back shrink-0">
-          <Btn
-            icon={<StepBack size={13} />}
-            label="Back"
-            onClick={p.onStepBack}
-            disabled={running || waiting || !p.snap.canStepBack}
-          />
-        </div>
-        <div className="topbar-step shrink-0">
-          <Btn icon={<StepForward size={13} />} label="Step" onClick={p.onStep} disabled={running || waiting} />
-        </div>
-        <div className="topbar-reset shrink-0">
-          <Btn icon={<RotateCcw size={13} />} label="Reset" onClick={p.onReset} />
-        </div>
-        <div className="topbar-assemble-group flex shrink-0 items-center">
-          <div className="mx-0.5 h-5 w-px shrink-0 bg-[var(--app-border)]" />
-          <Btn icon={<Hammer size={13} />} label="Assemble" onClick={p.onAssemble} />
-        </div>
-
-        <div className={cn("topbar-status ml-1 hidden shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-widest md:flex", st.text)}>
-          <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} />
-          {st.label}
-        </div>
+        <Btn icon={<Hammer size={13} />} label="Assemble" onClick={p.onAssemble} />
       </div>
       {/* file menu */}
       <div ref={fileRef} className="topbar-file relative shrink-0">
@@ -528,7 +475,7 @@ export default function Header(p: Props) {
             </button>
           </div>
           <p className="mb-4 text-[12px] leading-relaxed text-zinc-400">
-            Write 8086 assembly, assemble it, then run or step through the program. CPU and memory open when you run; the Console opens only when the code uses I/O. Use the Console for input prompts. Tool windows fit their contents, with an in-app fallback if browser pop-ups are blocked.
+            Write 8086 assembly and assemble it to open the CPU window. Run and step through the program there. Open the Console from the CPU window when needed for I/O; Memory is also available there. Tool windows fit their contents, with an in-app fallback if browser pop-ups are blocked.
           </p>
           <div className="border-t border-[var(--app-border)] pt-3">
             <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">Keyboard shortcuts</h3>

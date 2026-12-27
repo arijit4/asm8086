@@ -24,6 +24,7 @@ const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size";
 type Theme = "dark" | "light" | "system";
 type ToolWindow = "CPU" | "Console" | "Memory";
+type CpuAction = "run" | "pause" | "step" | "step-back" | "reset";
 type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
 const TOOL_WINDOW_SIZE: Record<ToolWindow, { width: number; height: number }> = {
   CPU: { width: 440, height: 440 },
@@ -111,15 +112,6 @@ export default function App() {
     });
   };
 
-  const openNativeToolWindows = async (includeConsole: boolean) => {
-    await createNativeToolWindow("CPU");
-    if (includeConsole) await createNativeToolWindow("Console");
-    else {
-      const consoleWindow = await WebviewWindow.getByLabel("console-tool");
-      if (consoleWindow) await consoleWindow.close();
-    }
-  };
-
   const openBrowserToolWindow = (name: ToolWindow) => {
     const current = toolWindowsRef.current.get(name);
     if (current && (!current.window || !current.window.closed)) {
@@ -171,19 +163,6 @@ export default function App() {
       return;
     }
     openBrowserToolWindow(name);
-  };
-
-  const openToolWindows = (includeConsole: boolean) => {
-    if (isTauri()) {
-      void openNativeToolWindows(includeConsole).catch((error: unknown) => {
-        console.error("Unable to open the emulator tool windows.", error);
-        window.alert("Unable to open the emulator tool windows.");
-      });
-      return;
-    }
-    openBrowserToolWindow("CPU");
-    if (includeConsole) openBrowserToolWindow("Console");
-    else closeToolWindow("Console");
   };
 
   const removeToolWindow = (name: ToolWindow) => {
@@ -366,10 +345,82 @@ export default function App() {
     machine.assemble();
   };
 
-  const onRun = () => {
-    openToolWindows(containsConsoleIo(code));
-    machine.run();
+  const onAssemble = async () => {
+    try {
+      if (await machine.assemble()) openToolWindow("CPU");
+    } catch (error) {
+      console.error("Unable to assemble the program.", error);
+      window.alert("Unable to assemble the program.");
+    }
   };
+
+  const onRun = async () => {
+    try {
+      const status = machine.snapshot().status;
+      if ((machine.dirty || status === "halted" || status === "error") && !(await machine.assemble())) return;
+      openToolWindow("CPU");
+      if (containsConsoleIo(code)) {
+        openToolWindow("Console");
+      } else if (isTauri()) {
+        const consoleWindow = await WebviewWindow.getByLabel("console-tool");
+        if (consoleWindow) await consoleWindow.close();
+      } else {
+        closeToolWindow("Console");
+      }
+      await machine.run();
+    } catch (error) {
+      console.error("Unable to run the program.", error);
+      window.alert("Unable to run the program.");
+    }
+  };
+
+  const handleCpuAction = async (action: CpuAction) => {
+    switch (action) {
+      case "run":
+        await onRun();
+        break;
+      case "pause":
+        await machine.pause();
+        break;
+      case "step":
+        await machine.step();
+        break;
+      case "step-back":
+        await machine.stepBack();
+        break;
+      case "reset":
+        await machine.reset();
+        break;
+    }
+  };
+
+  const dispatchCpuAction = (action: CpuAction) => {
+    void handleCpuAction(action).catch((error: unknown) => {
+      console.error(`Unable to ${action} the emulator.`, error);
+      window.alert(`Unable to ${action} the emulator.`);
+    });
+  };
+
+  const cpuActionHandlerRef = useRef(handleCpuAction);
+  cpuActionHandlerRef.current = handleCpuAction;
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<CpuAction>("cpu-tool-action", (event) => {
+      void cpuActionHandlerRef.current(event.payload).catch((error: unknown) => {
+        console.error(`Unable to ${event.payload} the emulator from the CPU window.`, error);
+      });
+    }).then((stopListening) => {
+      if (active) unlisten = stopListening;
+      else stopListening();
+    }).catch((error: unknown) => console.error("Unable to listen for CPU window actions.", error));
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [machine]);
   const execLine =
     snap.status === "running" || snap.status === "paused" || snap.status === "waiting" || snap.status === "halted"
       ? snap.execLine
@@ -383,13 +434,7 @@ export default function App() {
       <UpdateNotice release={showNotice ? release : null} onDismiss={dismissRelease} />
 
       <Header
-        snap={snap}
-        onRun={onRun}
-        onPause={() => machine.pause()}
-        onStep={() => machine.step()}
-        onStepBack={() => machine.stepBack()}
-        onReset={() => machine.reset()}
-        onAssemble={() => machine.assemble()}
+        onAssemble={() => void onAssemble()}
         speeds={SPEEDS}
         speedIdx={speedIdx}
         onSpeedIdx={setSpeedIdx}
@@ -523,6 +568,11 @@ export default function App() {
           ? (
             <CpuPanel
               snap={snap}
+              onRun={() => void onRun()}
+              onPause={() => dispatchCpuAction("pause")}
+              onStep={() => dispatchCpuAction("step")}
+              onStepBack={() => dispatchCpuAction("step-back")}
+              onReset={() => dispatchCpuAction("reset")}
               openTools={toolWindows.reduce<Array<"Console" | "Memory">>((open, tool) => {
                 if (tool.name !== "CPU") open.push(tool.name);
                 return open;

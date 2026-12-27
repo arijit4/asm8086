@@ -1,13 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #07090c;
-  --panel: rgba(255, 255, 255, 0.025);
-  --line: rgba(255, 255, 255, 0.07);
-  --line-soft: rgba(255, 255, 255, 0.045);
-  --app-bg: #07090c;
-  --app-surface: rgba(13, 16, 21, 0.96);
-  --app-header: rgba(0, 0, 0, 0.4);
+  --bg: #090b0e;
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --app-bg: #090b0e;
+  --app-surface: #0d1015;
+  --app-header: #090b0e;
   --app-text: #d4d4d8;
   --app-muted: #71717a;
   --app-border: rgba(255, 255, 255, 0.1);
@@ -33,8 +31,8 @@ body {
 
 html[data-theme="light"] {
   --app-bg: #f4f7f8;
-  --app-surface: rgba(255, 255, 255, 0.97);
-  --app-header: rgba(255, 255, 255, 0.94);
+  --app-surface: #ffffff;
+  --app-header: #f4f7f8;
   --app-text: #263238;
   --app-muted: #64748b;
   --app-border: rgba(15, 23, 42, 0.14);
@@ -81,12 +79,6 @@ html[data-theme="light"] .text-zinc-500 {
 
 html[data-theme="light"] .bg-\[\#0d1015\]\/95 {
   background: var(--app-surface) !important;
-}
-
-html[data-theme="light"] .bg-grid {
-  background-image:
-    linear-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.07) 1px, transparent 1px);
 }
 
 html[data-theme="light"] [class*="border-white/"] {
@@ -192,40 +184,9 @@ pre {
   color: #ecfdf5;
 }
 
-/* ---------- background decor ---------- */
-.bg-grid {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 100%);
-}
-
-.glow-emerald {
-  background: radial-gradient(closest-side, rgba(16, 185, 129, 0.075), transparent);
-}
-.glow-sky {
-  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.05), transparent);
-}
-
-/* ---------- CRT console ---------- */
+/* ---------- console ---------- */
 .crt {
-  background:
-    radial-gradient(120% 140% at 50% 0%, rgba(16, 185, 129, 0.05), transparent 55%),
-    #040806;
-  text-shadow: 0 0 6px rgba(52, 211, 153, 0.35);
-}
-.crt-scanlines {
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(0, 0, 0, 0.28) 0px,
-    rgba(0, 0, 0, 0.28) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-}
-.crt-vignette {
-  background: radial-gradient(120% 120% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+  background: var(--app-bg);
 }
 .crt-line {
   min-height: 1.3em;
@@ -234,94 +195,41 @@ pre {
 }
 .crt-line.sys {
   color: rgba(113, 113, 122, 0.9);
-  text-shadow: none;
 }
 .crt-cursor {
   display: inline-block;
   background: #34d399;
   color: #040806;
-  text-shadow: none;
-  animation: crt-blink 1.06s steps(1) infinite;
   min-width: 0.58em;
-}
-@keyframes crt-blink {
-  0%,
-  49% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0.12;
-  }
 }
 
 /* ---------- value change flash ---------- */
 @keyframes cell-flash {
   0% {
     color: #fcd34d;
-    text-shadow: 0 0 10px rgba(251, 191, 36, 0.55);
   }
   100% {
     color: inherit;
-    text-shadow: none;
   }
 }
 .cell-flash {
   color: #fcd34d !important;
-  text-shadow: 0 0 8px rgba(251, 191, 36, 0.45);
 }
 @keyframes cell-flash-light {
   0% {
     color: #b45309;
-    text-shadow: 0 0 10px rgba(180, 83, 9, 0.35);
   }
   100% {
     color: inherit;
-    text-shadow: none;
   }
 }
 html[data-theme="light"] .cell-flash {
   color: #b45309 !important;
-  text-shadow: 0 0 8px rgba(180, 83, 9, 0.3);
   animation-name: cell-flash-light;
 }
-@keyframes panel-pulse {
-  0% {
-    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35);
-  }
-  100% {
-    box-shadow: 0 0 0 1px transparent;
-  }
-}
-.panel-flash {
-  animation: panel-pulse 0.6s ease-out;
-}
-html[data-theme="light"] .panel-flash {
-  animation-name: panel-pulse-light;
-}
-@keyframes panel-pulse-light {
-  0% {
-    box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.38);
-  }
-  100% {
-    box-shadow: 0 0 0 1px transparent;
-  }
-}
-
 /* ---------- status dot ---------- */
-@keyframes dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    box-shadow: 0 0 8px currentColor;
-  }
-  50% {
-    opacity: 0.45;
-    box-shadow: none;
-  }
-}
 .dot-pulse {
-  animation: dot-pulse 1.4s ease-in-out infinite;
+  animation: none;
 }
 
 /* ---------- range slider ---------- */
@@ -330,7 +238,7 @@ input[type="range"].slider {
   appearance: none;
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #059669, #10b981);
+  background: #10b981;
   outline: none;
 }
 input[type="range"].slider::-webkit-slider-thumb {
@@ -341,7 +249,6 @@ input[type="range"].slider::-webkit-slider-thumb {
   border-radius: 50%;
   background: #ecfdf5;
   border: 2px solid #059669;
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
   cursor: pointer;
   transition: transform 0.15s ease;
 }
@@ -592,29 +499,6 @@ html[data-theme="light"] .cm-exec-line {
   width: 20em;
 }
 
-/* generic panel */
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  position: relative;
-}
-.panel-title {
-  font-size: 10px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: #71717a;
-  font-weight: 600;
-}
-.hairline-glow {
-  position: absolute;
-  top: -1px;
-  left: 12%;
-  right: 12%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.35), transparent);
-}
-
 /* keyframes for assemble spin */
 @keyframes spin-once {
   from {
@@ -626,4 +510,70 @@ html[data-theme="light"] .cm-exec-line {
 }
 .spin-once {
   animation: spin-once 0.5s ease;
+}
+
+.tool-window-wrap,
+.in-app-tool-window {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+}
+
+.tool-window-wrap > section,
+.in-app-tool-window section {
+  width: 100%;
+  height: 100% !important;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tool-window-wrap > section > .min-h-0.flex-1,
+.in-app-tool-window section > .min-h-0.flex-1 {
+  flex: 1 1 0% !important;
+  min-height: 0;
+}
+
+.tool-window-wrap table,
+.in-app-tool-window table {
+  width: 100%;
+}
+
+@container app-topbar (max-width: 800px) {
+  .topbar-version,
+  .topbar-status {
+    display: none !important;
+  }
+}
+
+@container app-topbar (max-width: 680px) {
+  .topbar-button-label,
+  .topbar-menu-label {
+    display: none !important;
+  }
+}
+
+@container app-topbar (max-width: 520px) {
+  .topbar-back,
+  .topbar-reset {
+    display: none !important;
+  }
+}
+
+@container app-topbar (max-width: 430px) {
+  .topbar-step {
+    display: none !important;
+  }
+}
+
+@container app-topbar (max-width: 380px) {
+  .topbar-help {
+    display: none !important;
+  }
+}
+
+@container app-topbar (max-width: 340px) {
+  .topbar-assemble-group {
+    display: none !important;
+  }
 }

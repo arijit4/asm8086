@@ -2,9 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
+import ToolWindow, { type ToolWindowName } from "./ToolWindow";
 
+const validToolNames: ToolWindowName[] = ["CPU", "Console", "Memory"];
+const requestedToolName = new URLSearchParams(window.location.search).get("toolWindow");
+const toolName = validToolNames.find((name) => name === requestedToolName);
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {toolName ? <ToolWindow name={toolName} /> : <App />}
   </StrictMode>
 );

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MemoryStick, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, LocateFixed } from "lucide-react";
+import { ChevronLeft, ChevronRight, LocateFixed } from "lucide-react";
 import type { Machine, Snapshot } from "../emulator/machine";
 import { cn, hex } from "../utils";
 
@@ -24,13 +24,9 @@ function parseHex(s: string, fallback: number): number {
 export default function MemoryPanel({
   machine,
   snap,
-  minimized,
-  onToggleMinimize,
 }: {
   machine: Machine;
   snap: Snapshot;
-  minimized: boolean;
-  onToggleMinimize: () => void;
 }) {
   const [segMode, setSegMode] = useState<SegMode>("DS");
   const [customSeg, setCustomSeg] = useState("0800");
@@ -76,14 +72,9 @@ export default function MemoryPanel({
   };
 
   return (
-    <section className="panel flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="hairline-glow" />
-      <header className="flex flex-wrap items-center gap-2 border-b border-white/[0.05] px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <MemoryStick size={12} className="text-sky-400/80" />
-          <span className="panel-title">Memory</span>
-        </div>
-        {!minimized && <div className="ml-auto flex flex-wrap items-center gap-1.5">
+    <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+      <header className="flex flex-wrap items-center gap-2 border-b border-white/[0.05] py-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {/* segment preset */}
           <div className="flex overflow-hidden rounded-md border border-white/10">
             {SEG_ORDER.map((s) => (
@@ -115,32 +106,21 @@ export default function MemoryPanel({
             className="h-[26px] w-16 rounded-md border border-white/10 bg-black/40 px-1.5 font-mono text-[10px] text-sky-300 outline-none focus:border-sky-400/50"
             maxLength={4}
             spellCheck={false}
-            title="Offset (hex)"
+            aria-label="Offset in hexadecimal"
           />
-          <button onClick={() => goPage(-1)} title="Previous page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
+          <button onClick={() => goPage(-1)} aria-label="Previous memory page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
             <ChevronLeft size={12} />
           </button>
-          <button onClick={() => goPage(1)} title="Next page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
+          <button onClick={() => goPage(1)} aria-label="Next memory page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
             <ChevronRight size={12} />
           </button>
-          <button onClick={followSP} title="Follow stack pointer" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-emerald-300">
+          <button onClick={followSP} aria-label="Follow stack pointer" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-emerald-300">
             <LocateFixed size={12} />
           </button>
-        </div>}
-        <button
-          onClick={onToggleMinimize}
-          aria-expanded={!minimized}
-          title={minimized ? "Expand memory panel" : "Minimize memory panel"}
-          className={cn(
-            "grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100",
-            minimized && "ml-auto"
-          )}
-        >
-          {minimized ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
+        </div>
       </header>
 
-      {!minimized && <div className="min-h-0 flex-1 overflow-auto p-2.5">
+      <div className="min-h-0 flex-1 overflow-auto py-1">
         <table className="w-full border-collapse font-mono text-[11.5px] leading-[1.55]">
           <tbody>
             {Array.from({ length: ROWS }).map((_, r) => {
@@ -159,7 +139,6 @@ export default function MemoryPanel({
                       return (
                         <span
                           key={c}
-                          title={`${hex(segVal)}:${hex((rowOff + c) & 0xffff)} = ${v.toString(10)}`}
                           className={cn(
                             "inline-block w-[26px] rounded-[3px] text-center",
                             hit
@@ -175,7 +154,7 @@ export default function MemoryPanel({
                       );
                     })}
                   </td>
-                  <td className="hidden w-[150px] select-none whitespace-pre pl-2 text-zinc-600 xl:table-cell">
+                  <td className="w-[150px] select-none whitespace-pre pl-2 text-zinc-600">
                     {Array.from({ length: COLS }).map((_, c) => {
                       const v = memory[r * COLS + c] ?? 0;
                       return v >= 32 && v < 127 ? String.fromCharCode(v) : "·";
@@ -191,14 +170,14 @@ export default function MemoryPanel({
             })}
           </tbody>
         </table>
-      </div>}
+      </div>
 
-      {!minimized && <footer className="flex items-center justify-between border-t border-white/[0.05] px-3.5 py-1.5 font-mono text-[9px] tracking-wide text-zinc-600">
+      <footer className="flex items-center justify-between border-t border-white/[0.05] py-1 font-mono text-[9px] tracking-wide text-zinc-600">
         <span>1 MB address space · physical {hex(physBase, 5)}H</span>
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-2 w-2 rounded-[2px] bg-sky-400/30" /> written this step
         </span>
-      </footer>}
+      </footer>
     </section>
   );
 }

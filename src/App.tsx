@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditorView } from "@codemirror/view";
-import { FileCode2, AlertTriangle, CheckCircle2, CircleDot } from "lucide-react";
+import { FileCode2, AlertTriangle, CheckCircle2, CircleDot, X } from "lucide-react";
 import { Machine, type Snapshot } from "./emulator/machine";
 import { EXAMPLES, type Example } from "./examples";
 import Header from "./components/Header";
@@ -9,23 +14,27 @@ import { formatAssembly } from "./editor/asm8086";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
-import Splitter from "./components/Splitter";
 import UpdateNotice from "./components/UpdateNotice";
 import { cn, hex, fmtCount } from "./utils";
 import { useUpdateCheck } from "./update";
 
 const SPEEDS = [1, 2, 3, 10, 100, 1000, 15000, 2000000];
 
-/* default split ratios (percent of the container) */
-const DEFAULTS = { col: 58, editor: 64, cpu: 46 };
-const MIN_PCT = 18;
-const MAX_PCT = 82;
-const LS_KEY = "emu8086.layout";
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size";
 type Theme = "dark" | "light" | "system";
+type ToolWindow = "CPU" | "Console" | "Memory";
+type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
+const TOOL_WINDOW_SIZE: Record<ToolWindow, { width: number; height: number }> = {
+  CPU: { width: 440, height: 440 },
+  Console: { width: 640, height: 500 },
+  Memory: { width: 720, height: 250 },
+};
 
-const clampPct = (v: number) => Math.min(MAX_PCT, Math.max(MIN_PCT, v));
+function containsConsoleIo(source: string): boolean {
+  const code = source.replace(/;[^\r\n]*/g, "");
+  return /^\s*(?:[\w.$?@]+\s*:\s*)?(?:INT\s+(?:10H?|16H?|21H?|0X(?:10|16|21))\b|(?:IN|OUT)\s+)/im.test(code);
+}
 
 export default function App() {
   const machineRef = useRef<Machine | null>(null);
@@ -39,6 +48,11 @@ export default function App() {
   const [speedIdx, setSpeedIdx] = useState(3);
   const [vimOn, setVimOn] = useState(false);
   const [completionOn, setCompletionOn] = useState(true);
+  const [toolWindows, setToolWindows] = useState<ToolWindowEntry[]>([]);
+  const [toolsInAppMode, setToolsInAppMode] = useState(false);
+  const toolWindowsRef = useRef(new Map<ToolWindow, ToolWindowEntry>());
+  const endingSessionRef = useRef(false);
+  const editorClosingRef = useRef(false);
   const [theme, setTheme] = useState<Theme>(() => {
     const stored = localStorage.getItem(THEME_KEY);
     return stored === "light" || stored === "system" ? stored : "dark";
@@ -50,8 +64,6 @@ export default function App() {
     const stored = Number(localStorage.getItem(FONT_SIZE_KEY));
     return Number.isFinite(stored) ? Math.min(24, Math.max(9, stored)) : 11;
   });
-  const [memoryMinimized, setMemoryMinimized] = useState(false);
-  const [cpuMinimized, setCpuMinimized] = useState(false);
   const viewRef = useRef<EditorView | null>(null);
   const { release, showNotice, checking, verdict, checkForUpdate, dismissRelease } = useUpdateCheck();
 
@@ -76,59 +88,244 @@ export default function App() {
     localStorage.setItem(FONT_SIZE_KEY, String(editorFontSize));
   }, [editorFontSize]);
 
-  /* ---------- resizable layout ---------- */
-  const [split, setSplit] = useState(() => {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) {
-        const p = JSON.parse(raw);
-        return {
-          col: clampPct(p.col ?? DEFAULTS.col),
-          editor: clampPct(p.editor ?? DEFAULTS.editor),
-          cpu: clampPct(p.cpu ?? DEFAULTS.cpu),
-        };
-      }
-    } catch {
-      /* ignore malformed storage */
+  const createNativeToolWindow = async (name: ToolWindow) => {
+    const label = `${name.toLowerCase()}-tool`;
+    const existing = await WebviewWindow.getByLabel(label);
+    if (existing) {
+      await existing.setFocus();
+      return;
     }
-    return { ...DEFAULTS };
-  });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify(split));
-    } catch {
-      /* storage may be unavailable */
-    }
-  }, [split]);
-
-  const mainRef = useRef<HTMLDivElement | null>(null);
-  const leftRef = useRef<HTMLDivElement | null>(null);
-  const rightRef = useRef<HTMLDivElement | null>(null);
-  const dragBase = useRef(0);
-
-  const beginDrag = (which: "col" | "editor" | "cpu") => () => {
-    dragBase.current = split[which];
+    const { width, height } = TOOL_WINDOW_SIZE[name];
+    const child = new WebviewWindow(label, {
+      url: `/?toolWindow=${name}&theme=${resolvedTheme}`,
+      title: name,
+      width,
+      height,
+      minWidth: width,
+      minHeight: height,
+      resizable: true,
+    });
+    void child.once("tauri://error", (event) => {
+      console.error(`Unable to open the ${name} window.`, event.payload);
+    });
   };
 
-  const makeDrag = useCallback(
-    (which: "col" | "editor" | "cpu", ref: React.RefObject<HTMLDivElement | null>, axis: "x" | "y") =>
-      (delta: number) => {
-        const el = ref.current;
-        if (!el) return;
-        const size = axis === "x" ? el.clientWidth : el.clientHeight;
-        if (!size) return;
-        const next = clampPct(dragBase.current + (delta / size) * 100);
-        setSplit((s) => (s[which] === next ? s : { ...s, [which]: next }));
-      },
-    []
-  );
+  const openNativeToolWindows = async (includeConsole: boolean) => {
+    await createNativeToolWindow("CPU");
+    if (includeConsole) await createNativeToolWindow("Console");
+    else {
+      const consoleWindow = await WebviewWindow.getByLabel("console-tool");
+      if (consoleWindow) await consoleWindow.close();
+    }
+  };
 
-  const resetSplit = (which: "col" | "editor" | "cpu") => () =>
-    setSplit((s) => ({ ...s, [which]: DEFAULTS[which] }));
+  const openBrowserToolWindow = (name: ToolWindow) => {
+    const current = toolWindowsRef.current.get(name);
+    if (current && (!current.window || !current.window.closed)) {
+      current.window?.focus();
+      current.root.style.zIndex = "1001";
+      return;
+    }
+
+    const { width, height } = TOOL_WINDOW_SIZE[name];
+    const popup = window.open("", `emu8086-${name.toLowerCase()}`, `popup=yes,width=${width},height=${height},resizable=yes`);
+    if (!popup) {
+      const root = document.createElement("div");
+      const offset = toolWindowsRef.current.size * 28;
+      root.style.cssText = `position:fixed;z-index:1000;width:${width}px;height:${height}px;max-width:calc(100vw - 20px);left:${20 + offset}px;top:${20 + offset}px;resize:both;overflow:hidden;background:var(--app-bg);border:1px solid var(--app-border);box-shadow:0 12px 40px rgba(0,0,0,.35)`;
+      document.body.appendChild(root);
+      toolWindowsRef.current.set(name, { name, window: null, root, inApp: true });
+      setToolsInAppMode(true);
+      setToolWindows(Array.from(toolWindowsRef.current.values()));
+      return;
+    }
+
+    popup.document.open();
+    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${name}</title></head><body style="margin:0"></body></html>`);
+    popup.document.close();
+    document.querySelectorAll('style, link[rel="stylesheet"]').forEach((style) => {
+      popup.document.head.appendChild(style.cloneNode(true));
+    });
+    popup.document.body.style.cssText = "margin:0;height:100%;background:var(--app-bg);color:var(--app-text);font-family:Inter,system-ui,sans-serif";
+    const root = popup.document.createElement("div");
+    root.className = "tool-window-wrap";
+    root.style.cssText = "height:100%;width:100%;box-sizing:border-box";
+    popup.document.body.appendChild(root);
+    if (name === "CPU") {
+      popup.addEventListener("beforeunload", () => {
+        window.postMessage({ type: "cpu-tool-closed" }, window.location.origin);
+      });
+    }
+    toolWindowsRef.current.set(name, { name, window: popup, root });
+    setToolsInAppMode(false);
+    setToolWindows(Array.from(toolWindowsRef.current.values()));
+  };
+
+  const openToolWindow = (name: ToolWindow) => {
+    if (isTauri()) {
+      void createNativeToolWindow(name).catch((error: unknown) => {
+        console.error(`Unable to open the ${name} window.`, error);
+        window.alert(`Unable to open the ${name} window.`);
+      });
+      return;
+    }
+    openBrowserToolWindow(name);
+  };
+
+  const openToolWindows = (includeConsole: boolean) => {
+    if (isTauri()) {
+      void openNativeToolWindows(includeConsole).catch((error: unknown) => {
+        console.error("Unable to open the emulator tool windows.", error);
+        window.alert("Unable to open the emulator tool windows.");
+      });
+      return;
+    }
+    openBrowserToolWindow("CPU");
+    if (includeConsole) openBrowserToolWindow("Console");
+    else closeToolWindow("Console");
+  };
+
+  const removeToolWindow = (name: ToolWindow) => {
+    const entry = toolWindowsRef.current.get(name);
+    if (!entry) return;
+    if (entry.window) entry.window.close();
+    else entry.root.remove();
+    toolWindowsRef.current.delete(name);
+    const remaining = Array.from(toolWindowsRef.current.values());
+    setToolWindows(remaining);
+    if (remaining.length === 0) setToolsInAppMode(false);
+  };
+
+  const closeAllToolWindows = async (cpuWindowIsClosing = false) => {
+    for (const entry of toolWindowsRef.current.values()) {
+      if (cpuWindowIsClosing && entry.name === "CPU") continue;
+      if (entry.window) entry.window.close();
+      else entry.root.remove();
+    }
+    toolWindowsRef.current.clear();
+    setToolWindows([]);
+    setToolsInAppMode(false);
+
+    if (isTauri()) {
+      const windows = await getAllWindows();
+      await Promise.all(windows
+        .filter((child) => child.label !== "main" && !(cpuWindowIsClosing && child.label === "cpu-tool"))
+        .map((child) => child.close()));
+    }
+  };
+
+  const endRunSession = (cpuWindowIsClosing = false) => {
+    if (endingSessionRef.current) return;
+    endingSessionRef.current = true;
+    void Promise.all([machine.assemble(), closeAllToolWindows(cpuWindowIsClosing)])
+      .catch((error: unknown) => console.error("Unable to end the emulator run session.", error))
+      .finally(() => { endingSessionRef.current = false; });
+  };
+
+  const closeToolWindow = (name: ToolWindow) => {
+    if (name === "CPU") endRunSession();
+    else removeToolWindow(name);
+  };
 
   /* ---------- machine wiring ---------- */
   useEffect(() => machine.subscribe(() => setSnap(machine.snapshot())), [machine]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<Snapshot>("tool-machine-update", (event) => machine.receiveSnapshot(event.payload))
+      .then((stopListening) => {
+        if (active) unlisten = stopListening;
+        else stopListening();
+      })
+      .catch((error: unknown) => console.error("Unable to listen for tool window updates.", error));
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [machine]);
+
+  useEffect(() => {
+    if (!isTauri()) {
+      const onMessage = (event: MessageEvent<{ type?: string }>) => {
+        if (event.origin === window.location.origin && event.data?.type === "cpu-tool-closed" && !editorClosingRef.current) {
+          endRunSession(true);
+        }
+      };
+      const onBeforeUnload = () => {
+        editorClosingRef.current = true;
+        for (const entry of toolWindowsRef.current.values()) {
+          if (entry.window) entry.window.close();
+          else entry.root.remove();
+        }
+      };
+      window.addEventListener("message", onMessage);
+      window.addEventListener("beforeunload", onBeforeUnload);
+      return () => {
+        window.removeEventListener("message", onMessage);
+        window.removeEventListener("beforeunload", onBeforeUnload);
+      };
+    }
+
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+    const currentWindow = getCurrentWindow();
+    void currentWindow.onCloseRequested((event) => {
+      if (editorClosingRef.current) return;
+      event.preventDefault();
+      editorClosingRef.current = true;
+      void (async () => {
+        try {
+          await closeAllToolWindows();
+        } catch (error) {
+          console.error("Unable to close emulator tool windows before exiting.", error);
+        } finally {
+          await currentWindow.destroy();
+        }
+      })();
+    }).then((stopListening) => {
+      if (active) unlisteners.push(stopListening);
+      else stopListening();
+    }).catch((error: unknown) => console.error("Unable to listen for editor close requests.", error));
+    void listen("cpu-tool-closed", () => {
+      if (!editorClosingRef.current) endRunSession(true);
+    }).then((stopListening) => {
+      if (active) unlisteners.push(stopListening);
+      else stopListening();
+    }).catch((error: unknown) => console.error("Unable to listen for CPU window close requests.", error));
+    return () => {
+      active = false;
+      unlisteners.forEach((stopListening) => stopListening());
+    };
+  }, []);
+
+  useEffect(() => {
+    for (const entry of toolWindows) {
+      if (entry.window) entry.window.document.documentElement.dataset.theme = resolvedTheme;
+    }
+  }, [resolvedTheme, toolWindows]);
+
+  useEffect(() => {
+    if (!toolWindows.some((entry) => entry.window)) return;
+    const timer = window.setInterval(() => {
+      const open = Array.from(toolWindowsRef.current.values()).filter((entry) => !entry.window || !entry.window.closed);
+      if (open.length !== toolWindowsRef.current.size) {
+        toolWindowsRef.current = new Map(open.map((entry) => [entry.name, entry]));
+        if (!open.some((entry) => entry.name === "CPU")) endRunSession(true);
+        else setToolWindows(open);
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [toolWindows]);
+
+  useEffect(() => () => {
+    for (const entry of toolWindowsRef.current.values()) {
+      if (entry.window) entry.window.close();
+      else entry.root.remove();
+    }
+  }, []);
 
   useEffect(() => {
     machine.speed = SPEEDS[speedIdx];
@@ -169,7 +366,10 @@ export default function App() {
     machine.assemble();
   };
 
-  const onRun = () => machine.run();
+  const onRun = () => {
+    openToolWindows(containsConsoleIo(code));
+    machine.run();
+  };
   const execLine =
     snap.status === "running" || snap.status === "paused" || snap.status === "waiting" || snap.status === "halted"
       ? snap.execLine
@@ -177,14 +377,10 @@ export default function App() {
 
   return (
     <div
-      className="relative flex h-screen flex-col overflow-hidden bg-[#07090c] text-zinc-300"
+      className="flex h-screen flex-col overflow-hidden bg-[var(--app-bg)] text-[var(--app-text)]"
       onContextMenu={(event) => event.preventDefault()}
     >
       <UpdateNotice release={showNotice ? release : null} onDismiss={dismissRelease} />
-      {/* background decor */}
-      <div className="bg-grid pointer-events-none absolute inset-0" />
-      <div className="glow-emerald pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2" />
-      <div className="glow-sky pointer-events-none absolute -bottom-52 -right-40 h-[420px] w-[560px]" />
 
       <Header
         snap={snap}
@@ -208,35 +404,19 @@ export default function App() {
         onTheme={setTheme}
         editorFontSize={editorFontSize}
         onEditorFontSize={setEditorFontSize}
+        vimOn={vimOn}
+        onVim={setVimOn}
+        completionOn={completionOn}
+        onCompletion={setCompletionOn}
         updateAvailable={release !== null}
         checkingForUpdate={checking}
         updateVerdict={verdict}
         onCheckForUpdate={() => void checkForUpdate(true)}
       />
 
-      {/*
-        < lg : single scrolling page, panels stacked (editor → console → cpu → memory).
-        >= lg: two resizable columns; every panel boundary is a draggable splitter.
-      */}
-      <main
-        ref={mainRef}
-        className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto overscroll-contain p-3 lg:flex lg:gap-0 lg:overflow-hidden"
-      >
-        {/* ---------------- left column: editor + memory ---------------- */}
-        <div
-          ref={leftRef}
-          className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col"
-          style={{ width: `${split.col}%`, flex: "0 0 auto" }}
-        >
-          {/* editor */}
-          <section
-            className="panel order-1 flex min-h-[380px] flex-col overflow-hidden lg:order-none lg:min-h-0"
-            style={{
-              flex: memoryMinimized ? "1 1 0" : `0 0 ${split.editor}%`,
-            }}
-          >
-            <div className="hairline-glow" />
-            <header className="flex items-center justify-between gap-2 border-b border-white/[0.05] px-3.5 py-2">
+      <main className="min-h-0 flex-1 overflow-hidden p-2">
+        <section className="flex h-full min-h-0 flex-col overflow-hidden border border-[var(--app-border)] bg-[var(--app-surface)]">
+            <header className="flex items-center justify-between gap-2 border-b border-[var(--app-border)] px-3 py-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <FileCode2 size={12} className="shrink-0 text-zinc-500" />
                 <span className="font-mono text-[11px] font-medium text-zinc-300">main.asm</span>
@@ -261,30 +441,6 @@ export default function App() {
                 <span className="hidden font-mono text-[9px] tracking-wider text-zinc-600 sm:block">
                   {snap.codeBytes}B code · {snap.dataBytes}B data
                 </span>
-                <button
-                  onClick={() => setVimOn((v) => !v)}
-                  title="Toggle Vim keybindings"
-                  className={cn(
-                    "flex h-6 items-center rounded-md border px-1.5 font-mono text-[9px] font-bold tracking-wider transition-colors",
-                    vimOn
-                      ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
-                      : "border-white/10 text-zinc-500 hover:text-zinc-300"
-                  )}
-                >
-                  VIM
-                </button>
-                <button
-                  onClick={() => setCompletionOn((v) => !v)}
-                  title="Toggle code completion"
-                  className={cn(
-                    "flex h-6 items-center rounded-md border px-1.5 font-mono text-[9px] font-bold tracking-wider transition-colors",
-                    completionOn
-                      ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
-                      : "border-white/10 text-zinc-500 hover:text-zinc-300"
-                  )}
-                >
-                  COMPLETION
-                </button>
               </div>
             </header>
 
@@ -305,9 +461,8 @@ export default function App() {
               />
             </div>
 
-            {/* assembly errors */}
             {snap.errors.length > 0 && (
-              <div className="max-h-24 overflow-y-auto border-t border-red-400/15 bg-red-500/[0.04] px-3.5 py-2">
+              <div className="max-h-24 overflow-y-auto border-t border-red-400/15 px-3.5 py-2">
                 {snap.errors.slice(0, 4).map((e, i) => (
                   <button
                     key={i}
@@ -324,84 +479,11 @@ export default function App() {
                 )}
               </div>
             )}
-          </section>
-
-          {/* editor / memory splitter */}
-          <div className={cn("order-1 hidden lg:order-none lg:block", memoryMinimized && "lg:hidden")}>
-            <Splitter
-              dir="v"
-              onStart={beginDrag("editor")}
-              onDrag={makeDrag("editor", leftRef, "y")}
-              onReset={resetSplit("editor")}
-            />
-          </div>
-
-          {/* memory */}
-          <div
-            className={cn(
-              "order-4 shrink-0 lg:order-none lg:min-h-0",
-              memoryMinimized && "lg:mt-3",
-              memoryMinimized ? "h-auto lg:flex-none" : "h-[252px] lg:flex-1"
-            )}
-          >
-            <MemoryPanel
-              machine={machine}
-              snap={snap}
-              minimized={memoryMinimized}
-              onToggleMinimize={() => setMemoryMinimized((v) => !v)}
-            />
-          </div>
-        </div>
-
-        {/* column splitter */}
-        <div className="hidden lg:block">
-          <Splitter
-            dir="h"
-            onStart={beginDrag("col")}
-            onDrag={makeDrag("col", mainRef, "x")}
-            onReset={resetSplit("col")}
-          />
-        </div>
-
-        {/* ---------------- right column: cpu + console ---------------- */}
-        <div ref={rightRef} className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col">
-          <div
-            className={cn(
-              "order-3 shrink-0 lg:order-none lg:min-h-0 lg:overflow-y-auto",
-              cpuMinimized && "lg:flex-none"
-            )}
-            style={cpuMinimized ? undefined : { flex: `0 0 ${split.cpu}%` }}
-          >
-            <CpuPanel
-              snap={snap}
-              minimized={cpuMinimized}
-              onToggleMinimize={() => setCpuMinimized((v) => !v)}
-            />
-          </div>
-
-          {/* cpu / console splitter */}
-          <div className={cn("order-3 hidden lg:order-none lg:block", cpuMinimized && "lg:hidden")}>
-            <Splitter
-              dir="v"
-              onStart={beginDrag("cpu")}
-              onDrag={makeDrag("cpu", rightRef, "y")}
-              onReset={resetSplit("cpu")}
-            />
-          </div>
-
-          <div
-            className={cn(
-              "order-2 flex h-[340px] min-h-0 flex-col lg:order-none lg:h-auto lg:flex-1",
-              cpuMinimized && "lg:mt-3"
-            )}
-          >
-            <ConsolePanel machine={machine} snap={snap} />
-          </div>
-        </div>
+        </section>
       </main>
 
       {/* ---------------- status bar ---------------- */}
-      <footer className="relative z-10 flex h-8 shrink-0 items-center gap-4 overflow-hidden border-t border-white/[0.06] bg-black/40 px-3.5 font-mono text-[10px] text-zinc-500 backdrop-blur-md">
+      <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-[var(--app-border)] px-3 font-mono text-[10px] text-zinc-500">
         <span className="flex min-w-0 items-center gap-1.5">
           <span
             className={cn(
@@ -426,7 +508,7 @@ export default function App() {
             <span className="text-zinc-600">next&nbsp;</span>
             <span className="text-sky-300/80">{snap.current}</span>
           </span>
-          <span title="Reversible steps held in the undo journal">
+          <span>
             <span className="text-zinc-600">undo </span>
             <span className={snap.canStepBack ? "text-amber-300/80" : "text-zinc-600"}>{snap.historyDepth}</span>
           </span>
@@ -434,8 +516,39 @@ export default function App() {
             <span className="text-emerald-400/80">{fmtCount(snap.cycles)}</span> instr
           </span>
         </span>
-        <span className="hidden shrink-0 text-zinc-600 xl:block">Ctrl+Enter run · F10 step · Ctrl+Alt+L format</span>
+        {toolsInAppMode && <span className="text-[9px] text-zinc-600">Pop-ups blocked; tools are shown as separate in-app windows</span>}
       </footer>
+      {toolWindows.map((entry) => {
+        const panel = entry.name === "CPU"
+          ? (
+            <CpuPanel
+              snap={snap}
+              openTools={toolWindows.reduce<Array<"Console" | "Memory">>((open, tool) => {
+                if (tool.name !== "CPU") open.push(tool.name);
+                return open;
+              }, [])}
+              onLaunchTool={openToolWindow}
+            />
+          )
+          : entry.name === "Console"
+            ? <ConsolePanel machine={machine} snap={snap} />
+            : <MemoryPanel machine={machine} snap={snap} />;
+        return createPortal(
+          entry.inApp ? (
+            <div className="in-app-tool-window flex h-full w-full flex-col border border-[var(--app-border)] bg-[var(--app-surface)]">
+              <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--app-border)] px-2 text-[11px] text-zinc-400">
+                <span>{entry.name}</span>
+                <button onClick={() => closeToolWindow(entry.name)} aria-label={`Close ${entry.name} window`} className="grid h-6 w-6 place-items-center text-zinc-500 hover:text-zinc-100">
+                  <X size={13} />
+                </button>
+              </div>
+              <div className="min-h-0 min-w-0 flex-1">{panel}</div>
+            </div>
+          ) : panel,
+          entry.root,
+          entry.name
+        );
+      })}
     </div>
   );
 }

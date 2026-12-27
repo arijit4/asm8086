@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Cpu, Binary, ChevronDown, ChevronUp, Flag } from "lucide-react";
+import { Binary, Flag } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
 import { cn, hex, groupBin } from "../utils";
 
@@ -194,7 +194,6 @@ function FlagTable({ flags, changeKey }: { flags: number; changeKey: number }) {
             return (
               <th
                 key={f.name}
-                title={`${f.full} — bit ${f.bit}`}
                 className={cn(
                   "cursor-help border border-white/[0.05] py-[3px] text-[8.5px] font-bold tracking-wider",
                   on ? "border-emerald-400/20 bg-emerald-500/[0.07] text-emerald-400/90" : "bg-black/20 text-zinc-600"
@@ -244,12 +243,14 @@ function FlagCell({ on, changeKey }: { on: number; changeKey: number }) {
 
 export default function CpuPanel({
   snap,
-  minimized,
-  onToggleMinimize,
+  openTools = [],
+  onLaunchTool,
+  launchingTool = null,
 }: {
   snap: Snapshot;
-  minimized: boolean;
-  onToggleMinimize: () => void;
+  openTools?: Array<"Console" | "Memory">;
+  onLaunchTool?: (tool: "Console" | "Memory") => void;
+  launchingTool?: "Console" | "Memory" | null;
 }) {
   const [binMode, setBinMode] = useState(false);
   const r = snap.regs; // AX CX DX BX SP BP SI DI
@@ -257,17 +258,11 @@ export default function CpuPanel({
   const changeKey = snap.cycles;
 
   return (
-    <section className="panel flex h-full flex-col overflow-hidden">
-      <div className="hairline-glow" />
-      <header className="flex items-center justify-between border-b border-white/[0.05] px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          <Cpu size={11} className="text-emerald-400/80" />
-          <span className="panel-title">Central Processing Unit (CPU)</span>
-        </div>
+    <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+      <header className="flex items-center justify-end border-b border-white/[0.05] px-3 py-1">
         <div className="flex items-center gap-1.5">
-          {!minimized && <button
+          <button
             onClick={() => setBinMode((v) => !v)}
-            title="Toggle hexadecimal / binary view"
             className={cn(
               "flex h-[22px] items-center gap-1 rounded border px-1.5 font-mono text-[9px] font-bold transition-colors",
               binMode
@@ -277,19 +272,11 @@ export default function CpuPanel({
           >
             <Binary size={9} />
             {binMode ? "BIN" : "HEX"}
-          </button>}
-          <button
-            onClick={onToggleMinimize}
-            aria-expanded={!minimized}
-            title={minimized ? "Expand CPU panel" : "Minimize CPU panel"}
-            className="grid h-[22px] w-[22px] place-items-center rounded border border-white/10 text-zinc-500 transition-colors hover:text-zinc-300"
-          >
-            {minimized ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
           </button>
         </div>
       </header>
 
-      {!minimized && <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 py-2">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-1">
         {/* general registers */}
         <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} />
 
@@ -334,7 +321,27 @@ export default function CpuPanel({
           </p>
           <FlagTable flags={snap.flags} changeKey={changeKey} />
         </div>
-      </div>}
+      </div>
+
+      <footer className="mt-auto flex shrink-0 items-center gap-2 border-t border-white/[0.05] px-3 py-1.5">
+        <span className="mr-auto text-[8.5px] font-bold uppercase tracking-[0.16em] text-zinc-600">
+          Windows
+        </span>
+        {(["Console", "Memory"] as const).map((tool) => {
+          const isOpen = openTools.includes(tool);
+          return (
+            <button
+              key={tool}
+              type="button"
+              onClick={() => onLaunchTool?.(tool)}
+              disabled={!onLaunchTool || isOpen || launchingTool !== null}
+              className="rounded border border-white/10 px-2 py-1 font-mono text-[9px] text-zinc-400 transition-colors enabled:hover:border-emerald-400/30 enabled:hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {isOpen ? `${tool} open` : launchingTool === tool ? `Opening ${tool}` : `Open ${tool}`}
+            </button>
+          );
+        })}
+      </footer>
     </section>
   );
 }

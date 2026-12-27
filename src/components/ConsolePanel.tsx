@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Terminal, Eraser, MousePointerClick } from "lucide-react";
+import { Eraser, MousePointerClick } from "lucide-react";
 import type { Machine, Snapshot } from "../emulator/machine";
-import { cn } from "../utils";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -70,12 +69,8 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
   };
 
   return (
-    <section className="panel flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex items-center justify-between border-b border-white/[0.05] px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <Terminal size={12} className="text-emerald-400/80" />
-          <span className="panel-title">Console</span>
-        </div>
+    <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+      <header className="flex items-center justify-end gap-2 border-b border-white/[0.05] py-1">
         <div className="flex items-center gap-2">
           {snap.status === "waiting" && (
             <span className="flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-sky-300">
@@ -85,7 +80,7 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
           )}
           <button
             onClick={() => void machine.clearScreen()}
-            title="Clear screen"
+            aria-label="Clear screen"
             className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-500 transition-colors hover:border-white/20 hover:text-zinc-200"
           >
             <Eraser size={11} />
@@ -97,21 +92,10 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
         ref={wrapRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className={cn(
-          "crt relative min-h-0 flex-1 cursor-text overflow-y-auto px-4 py-3 outline-none transition-shadow",
-          snap.status === "waiting" && "shadow-[inset_0_0_0_1px_rgba(56,189,248,0.25)]"
-        )}
+        className="crt relative min-h-0 flex-1 cursor-text overflow-y-auto px-2 py-1 outline-none"
       >
         <div ref={preRef} className="relative z-10 font-mono text-[11px] text-emerald-300/95" />
-        {/* CRT effects */}
-        <div className="crt-scanlines pointer-events-none absolute inset-0 z-20 opacity-60" />
-        <div className="crt-vignette pointer-events-none absolute inset-0 z-20" />
       </div>
-        {snap.status === "waiting" && (
-            <footer className="flex items-center justify-between border-t border-white/[0.05] px-3.5 py-1.5 font-mono text-[9px] tracking-wide text-zinc-600">
-                <span className="text-sky-400">keyboard captured</span>
-            </footer>
-        )}
     </section>
   );
 }

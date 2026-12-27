@@ -103,6 +103,15 @@ export class Machine {
     return this.current;
   }
 
+  async refresh() {
+    const snapshot = await this.request<Snapshot>("emu_snapshot");
+    if (snapshot) this.apply(snapshot);
+  }
+
+  receiveSnapshot(snapshot: Snapshot) {
+    this.apply(snapshot);
+  }
+
   async assemble(source?: string): Promise<boolean> {
     if (source !== undefined) this.source = source;
     const sourceToAssemble = this.source;

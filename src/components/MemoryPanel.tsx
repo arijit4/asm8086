@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MemoryStick, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, LocateFixed } from "lucide-react";
 import type { Machine, Snapshot } from "../emulator/machine";
 import { cn, hex } from "../utils";
@@ -35,6 +35,7 @@ export default function MemoryPanel({
   const [segMode, setSegMode] = useState<SegMode>("DS");
   const [customSeg, setCustomSeg] = useState("0800");
   const [offStr, setOffStr] = useState("0000");
+  const [memory, setMemory] = useState<number[]>(Array(PAGE).fill(0));
 
   const segVal = ((): number => {
     const def = SEG_ORDER.find((s) => s.key === segMode);
@@ -50,8 +51,19 @@ export default function MemoryPanel({
     return m;
   }, [snap.dataLabels]);
 
-  const mem = machine.cpu.mem;
   const physBase = (segVal << 4) + base;
+
+  useEffect(() => {
+    let active = true;
+    machine.readMemory(physBase & 0xfffff, PAGE).then((bytes) => {
+      if (active) setMemory(bytes);
+    }).catch((error: unknown) => {
+      console.error("Unable to read emulator memory:", error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [machine, physBase, snap.cycles, snap.writes]);
 
   const goPage = (dir: number) => {
     const next = (base + dir * PAGE) & 0xffff;
@@ -133,7 +145,6 @@ export default function MemoryPanel({
           <tbody>
             {Array.from({ length: ROWS }).map((_, r) => {
               const rowOff = (base + r * COLS) & 0xffff;
-              const rowPhys = (physBase + r * COLS) & 0xfffff;
               const label = segMode === "DS" ? labelAt.get(rowOff) : undefined;
               return (
                 <tr key={r} className="group/row">
@@ -142,8 +153,8 @@ export default function MemoryPanel({
                   </td>
                   <td className="whitespace-nowrap">
                     {Array.from({ length: COLS }).map((_, c) => {
-                      const p = (rowPhys + c) & 0xfffff;
-                      const v = mem[p];
+                      const p = (physBase + r * COLS + c) & 0xfffff;
+                      const v = memory[r * COLS + c] ?? 0;
                       const hit = lastWrites.has(p);
                       return (
                         <span
@@ -166,7 +177,7 @@ export default function MemoryPanel({
                   </td>
                   <td className="hidden w-[150px] select-none whitespace-pre pl-2 text-zinc-600 xl:table-cell">
                     {Array.from({ length: COLS }).map((_, c) => {
-                      const v = mem[(rowPhys + c) & 0xfffff];
+                      const v = memory[r * COLS + c] ?? 0;
                       return v >= 32 && v < 127 ? String.fromCharCode(v) : "·";
                     })}
                     {label && (

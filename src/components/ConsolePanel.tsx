@@ -84,10 +84,7 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
             </span>
           )}
           <button
-            onClick={() => {
-              machine.screen.reset();
-              machine.emit();
-            }}
+            onClick={() => void machine.clearScreen()}
             title="Clear screen"
             className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-500 transition-colors hover:border-white/20 hover:text-zinc-200"
           >

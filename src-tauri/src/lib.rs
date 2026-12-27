@@ -1,17 +1,110 @@
+pub mod emulator;
+
+use std::sync::{Mutex, MutexGuard};
+use tauri::State;
+
+use emulator::machine::{Machine, Snapshot};
+
+#[derive(Default)]
+struct EmulatorState {
+    machine: Mutex<Machine>,
+}
+
+fn lock_machine(state: &EmulatorState) -> Result<MutexGuard<'_, Machine>, String> {
+    state
+        .machine
+        .lock()
+        .map_err(|error| format!("emulator state lock failed: {error}"))
+}
+
+#[tauri::command]
+fn emu_assemble(source: String, state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.assemble(&source))
+}
+
+#[tauri::command]
+fn emu_snapshot(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.snapshot())
+}
+
+#[tauri::command]
+fn emu_run(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.run())
+}
+
+#[tauri::command]
+fn emu_pause(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.pause())
+}
+
+#[tauri::command]
+fn emu_step(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.step())
+}
+
+#[tauri::command]
+fn emu_step_back(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.step_back())
+}
+
+#[tauri::command]
+fn emu_tick(quota: usize, state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.tick(quota))
+}
+
+#[tauri::command]
+fn emu_key(code: u8, state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.key(code))
+}
+
+#[tauri::command]
+fn emu_clear_screen(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
+    Ok(lock_machine(&state)?.clear_screen())
+}
+
+#[tauri::command]
+fn emu_set_speed(speed: u32, state: State<'_, EmulatorState>) -> Result<(), String> {
+    lock_machine(&state)?.set_speed(speed);
+    Ok(())
+}
+
+#[tauri::command]
+fn emu_memory_read(
+    address: usize,
+    length: usize,
+    state: State<'_, EmulatorState>,
+) -> Result<Vec<u8>, String> {
+    Ok(lock_machine(&state)?.memory_read(address, length))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
-    .plugin(tauri_plugin_shell::init())
-    .setup(|app| {
-      if cfg!(debug_assertions) {
-        app.handle().plugin(
-          tauri_plugin_log::Builder::default()
-            .level(log::LevelFilter::Info)
-            .build(),
-        )?;
-      }
-      Ok(())
-    })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    tauri::Builder::default()
+        .manage(EmulatorState::default())
+        .invoke_handler(tauri::generate_handler![
+            emu_assemble,
+            emu_snapshot,
+            emu_run,
+            emu_pause,
+            emu_step,
+            emu_step_back,
+            emu_tick,
+            emu_key,
+            emu_clear_screen,
+            emu_set_speed,
+            emu_memory_read
+        ])
+        .plugin(tauri_plugin_shell::init())
+        .setup(|app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while building tauri application");
 }

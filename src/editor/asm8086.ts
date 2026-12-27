@@ -1,9 +1,22 @@
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import type { Extension } from "@codemirror/state";
-import { MNEMONICS, REG16, REG8, SEGIDX } from "../emulator/assembler";
 
-const REGS = new Set([...Object.keys(REG16), ...Object.keys(REG8), ...Object.keys(SEGIDX)]);
+const MNEMONICS = new Set([
+  "MOV", "XCHG", "LEA", "LDS", "LES", "XLAT", "PUSH", "POP", "PUSHF", "POPF", "LAHF", "SAHF",
+  "ADD", "ADC", "SUB", "SBB", "INC", "DEC", "NEG", "NOT", "CMP", "TEST",
+  "AND", "OR", "XOR", "MUL", "IMUL", "DIV", "IDIV", "CBW", "CWD",
+  "SHL", "SAL", "SHR", "SAR", "ROL", "ROR", "RCL", "RCR",
+  "JMP", "CALL", "RET", "RETF", "LOOP", "LOOPE", "LOOPZ", "LOOPNE", "LOOPNZ", "JCXZ",
+  "JA", "JAE", "JB", "JBE", "JC", "JE", "JZ", "JG", "JGE", "JL", "JLE", "JNA",
+  "JNAE", "JNB", "JNBE", "JNC", "JNE", "JNG", "JNGE", "JNL", "JNLE", "JNO", "JNP",
+  "JNS", "JNZ", "JO", "JP", "JPE", "JPO", "JS",
+  "INT", "IRET", "CLC", "STC", "CMC", "CLD", "STD", "CLI", "STI", "NOP", "HLT",
+  "MOVSB", "MOVSW", "LODSB", "LODSW", "STOSB", "STOSW", "SCASB", "SCASW", "CMPSB", "CMPSW",
+  "REP", "REPE", "REPZ", "REPNE", "REPNZ",
+  "AAA", "AAS", "AAM", "AAD", "DAA", "DAS", "IN", "OUT",
+]);
+const REGS = new Set(["AX", "CX", "DX", "BX", "SP", "BP", "SI", "DI", "AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH", "ES", "CS", "SS", "DS"]);
 
 const DIRECTIVES = new Set([
   "DB", "DW", "DD", "DQ", "DT", "PROC", "ENDP", "END", "ENDS", "EQU", "DUP",

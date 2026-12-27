@@ -1,0 +1,704 @@
+use serde::Serialize;
+use std::time::{Duration, Instant};
+
+use super::{
+    assembler::{AsmError, Program, assemble},
+    cpu::{CPU, CpuError, InputKind, IoBridge, NeedInput},
+};
+
+const HISTORY_LIMIT: usize = 4000;
+const HISTORY_MAX_SPEED: u32 = 25_000;
+const MAX_SCREEN_ROWS: usize = 2000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Idle,
+    Running,
+    Paused,
+    Waiting,
+    Halted,
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Waiting {
+    Char,
+    Line,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenSnapshot {
+    pub rows: Vec<String>,
+    pub sys: Vec<bool>,
+    pub row: usize,
+    pub col: usize,
+    pub rev: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataLabelView {
+    pub name: String,
+    pub offset: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub status: Status,
+    pub regs: Vec<u16>,
+    pub segs: Vec<u16>,
+    pub flags: u16,
+    pub ip_idx: isize,
+    pub ip_addr: u16,
+    pub exec_line: Option<usize>,
+    pub current: String,
+    pub cycles: u64,
+    pub code_bytes: usize,
+    pub data_bytes: usize,
+    pub data_labels: Vec<DataLabelView>,
+    pub writes: Vec<usize>,
+    pub screen_rev: u64,
+    pub errors: Vec<AsmError>,
+    pub dirty: bool,
+    pub waiting: Option<Waiting>,
+    pub message: String,
+    pub can_step_back: bool,
+    pub history_depth: usize,
+    pub screen: ScreenSnapshot,
+}
+
+#[derive(Clone, Debug)]
+struct Screen {
+    rows: Vec<String>,
+    sys: Vec<bool>,
+    row: usize,
+    col: usize,
+    rev: u64,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self {
+            rows: vec![String::new()],
+            sys: vec![false],
+            row: 0,
+            col: 0,
+            rev: 0,
+        }
+    }
+}
+
+impl Screen {
+    fn reset(&mut self) {
+        self.rows = vec![String::new()];
+        self.sys = vec![false];
+        self.row = 0;
+        self.col = 0;
+        self.rev += 1;
+    }
+
+    fn ensure(&mut self) {
+        while self.row >= self.rows.len() {
+            self.rows.push(String::new());
+            self.sys.push(false);
+        }
+        if self.rows.len() > MAX_SCREEN_ROWS {
+            let cut = self.rows.len() - MAX_SCREEN_ROWS;
+            self.rows.drain(0..cut);
+            self.sys.drain(0..cut);
+            self.row = self.row.saturating_sub(cut);
+        }
+    }
+
+    fn put_char(&mut self, code: u8) {
+        match code {
+            13 => self.col = 0,
+            10 => {
+                self.row += 1;
+                self.ensure();
+            }
+            8 => self.col = self.col.saturating_sub(1),
+            9 => self.col = (self.col + 8) & !7,
+            7 => {}
+            value => {
+                self.ensure();
+                let line = &mut self.rows[self.row];
+                let mut chars: Vec<char> = line.chars().collect();
+                if self.col > chars.len() {
+                    chars.resize(self.col, ' ');
+                }
+                let ch = if value >= 32 { char::from(value) } else { ' ' };
+                if self.col < chars.len() {
+                    chars[self.col] = ch;
+                } else {
+                    chars.push(ch);
+                }
+                *line = chars.into_iter().collect();
+                self.col += 1;
+            }
+        }
+        self.rev += 1;
+    }
+
+    fn write_string(&mut self, value: &str) {
+        for ch in value.chars() {
+            self.put_char(ch as u32 as u8);
+        }
+    }
+
+    fn system(&mut self, message: &str) {
+        self.ensure();
+        if !self.rows[self.row].is_empty() || self.col > 0 {
+            self.row += 1;
+            self.col = 0;
+            self.ensure();
+        }
+        self.rows[self.row] = message.to_owned();
+        self.sys[self.row] = true;
+        self.row += 1;
+        self.col = 0;
+        self.ensure();
+        self.rev += 1;
+    }
+
+    fn snapshot(&self) -> ScreenSnapshot {
+        ScreenSnapshot {
+            rows: self.rows.clone(),
+            sys: self.sys.clone(),
+            row: self.row,
+            col: self.col,
+            rev: self.rev,
+        }
+    }
+}
+
+struct MachineIo<'a> {
+    screen: &'a mut Screen,
+    input: &'a mut Vec<u8>,
+}
+
+impl IoBridge for MachineIo<'_> {
+    fn write_char(&mut self, code: u8) {
+        self.screen.put_char(code);
+    }
+
+    fn write_string(&mut self, value: &str) {
+        self.screen.write_string(value);
+    }
+
+    fn input_available(&self) -> bool {
+        !self.input.is_empty()
+    }
+
+    fn read_char(&mut self) -> u8 {
+        if self.input.is_empty() {
+            0
+        } else {
+            self.input.remove(0)
+        }
+    }
+
+    fn peek_char(&self) -> i16 {
+        self.input.first().copied().map(i16::from).unwrap_or(-1)
+    }
+
+    fn clear_input(&mut self) {
+        self.input.clear();
+    }
+
+    fn set_cursor(&mut self, row: usize, col: usize) {
+        self.screen.row = row.min(200);
+        self.screen.col = col;
+        self.screen.rev += 1;
+    }
+
+    fn get_cursor(&self) -> (usize, usize) {
+        (self.screen.row, self.screen.col)
+    }
+
+    fn clear_screen(&mut self) {
+        self.screen.reset();
+    }
+
+    fn system_message(&mut self, message: &str) {
+        self.screen.system(message);
+    }
+}
+
+#[derive(Clone)]
+struct HistoryEntry {
+    regs: [u16; 8],
+    segs: [u16; 4],
+    flags: u16,
+    ip: usize,
+    cycles: u64,
+    halted: bool,
+    line_ready: bool,
+    undo: Vec<usize>,
+    input: Vec<u8>,
+    screen: Option<Screen>,
+}
+
+pub struct Machine {
+    cpu: CPU,
+    screen: Screen,
+    status: Status,
+    program: Option<Program>,
+    errors: Vec<AsmError>,
+    source: String,
+    assembled_source: String,
+    speed: u32,
+    message: String,
+    history: Vec<HistoryEntry>,
+    input: Vec<u8>,
+    waiting: Option<Waiting>,
+    status_before_wait: Status,
+    pending_input: Option<NeedInput>,
+    line_buffer: Vec<u8>,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Machine {
+    pub fn new() -> Self {
+        Self {
+            cpu: CPU::new(),
+            screen: Screen::default(),
+            status: Status::Idle,
+            program: None,
+            errors: Vec::new(),
+            source: String::new(),
+            assembled_source: String::new(),
+            speed: 2000,
+            message: "ready".to_owned(),
+            history: Vec::new(),
+            input: Vec::new(),
+            waiting: None,
+            status_before_wait: Status::Paused,
+            pending_input: None,
+            line_buffer: Vec::new(),
+        }
+    }
+
+    pub fn assemble(&mut self, source: &str) -> Snapshot {
+        self.source = source.to_owned();
+        self.status = Status::Idle;
+        self.waiting = None;
+        self.pending_input = None;
+        self.input.clear();
+        self.line_buffer.clear();
+        self.history.clear();
+        self.screen.reset();
+
+        let program = assemble(source);
+        self.errors = program.errors.clone();
+        self.assembled_source = self.source.clone();
+        if !program.ok {
+            self.program = None;
+            self.status = Status::Error;
+            self.message = format!(
+                "{} assembly error{}",
+                self.errors.len(),
+                if self.errors.len() == 1 { "" } else { "s" }
+            );
+            self.screen.system(&format!(
+                "[emu8086] assembly failed with {} error(s) — see the editor panel",
+                self.errors.len()
+            ));
+            return self.snapshot();
+        }
+
+        self.cpu.reset(&program);
+        self.message = format!(
+            "assembled — {} code bytes, {} data bytes",
+            program.code_bytes,
+            program.data.len()
+        );
+        self.screen.system(&format!(
+            "[emu8086] assembled ok — code {}B / data {}B / stack {:X}H",
+            program.code_bytes,
+            program.data.len(),
+            program.stack_size
+        ));
+        self.screen.system(&format!(
+            "[emu8086] entry CS:{:X} — press Run or Step",
+            0x100 + program.entry_index * 4
+        ));
+        self.program = Some(program);
+        self.snapshot()
+    }
+
+    pub fn run(&mut self) -> Snapshot {
+        if self.status == Status::Running {
+            return self.snapshot();
+        }
+        if self.status == Status::Halted
+            || self.status == Status::Error
+            || self.program.is_none()
+            || self.dirty()
+        {
+            let source = self.source.clone();
+            self.assemble(&source);
+            if self.status == Status::Error {
+                return self.snapshot();
+            }
+        }
+        if self.status == Status::Waiting {
+            return self.snapshot();
+        }
+        self.status = Status::Running;
+        self.message = "running".to_owned();
+        self.snapshot()
+    }
+
+    pub fn pause(&mut self) -> Snapshot {
+        if self.status == Status::Running {
+            self.status = Status::Paused;
+            self.message = format!("paused after {} instructions", self.cpu.cycles);
+        }
+        self.snapshot()
+    }
+
+    pub fn step(&mut self) -> Snapshot {
+        if self.status == Status::Running || self.status == Status::Waiting {
+            return self.snapshot();
+        }
+        if self.status == Status::Halted
+            || self.status == Status::Error
+            || self.program.is_none()
+            || self.dirty()
+        {
+            let source = self.source.clone();
+            self.assemble(&source);
+            if self.status == Status::Error {
+                return self.snapshot();
+            }
+        }
+        self.exec_one(false);
+        self.snapshot()
+    }
+
+    pub fn step_back(&mut self) -> Snapshot {
+        if self.status == Status::Running {
+            self.status = Status::Paused;
+        }
+        let Some(entry) = self.history.pop() else {
+            self.message = "nothing to step back to".to_owned();
+            return self.snapshot();
+        };
+        for pair in entry.undo.chunks_exact(2).rev() {
+            self.cpu.mem[pair[0] & 0xfffff] = pair[1] as u8;
+            if self.cpu.writes.len() < 4096 {
+                self.cpu.writes.push(pair[0]);
+            }
+        }
+        self.cpu.r = entry.regs;
+        self.cpu.s = entry.segs;
+        self.cpu.f = entry.flags;
+        self.cpu.ip = entry.ip;
+        self.cpu.cycles = entry.cycles;
+        self.cpu.halted = entry.halted;
+        self.cpu.line_ready = entry.line_ready;
+        self.input = entry.input;
+        if let Some(screen) = entry.screen {
+            self.screen = screen;
+            self.screen.rev += 1;
+        }
+        self.waiting = None;
+        self.pending_input = None;
+        self.status = Status::Paused;
+        self.message = format!("stepped back — {} instructions executed", self.cpu.cycles);
+        self.snapshot()
+    }
+
+    pub fn tick(&mut self, quota: usize) -> Snapshot {
+        if self.status != Status::Running {
+            return self.snapshot();
+        }
+        let deadline = Instant::now() + Duration::from_millis(11);
+        for _ in 0..quota.min(100_000) {
+            self.exec_one(true);
+            if self.status != Status::Running || Instant::now() >= deadline {
+                break;
+            }
+        }
+        self.snapshot()
+    }
+
+    pub fn key(&mut self, code: u8) -> Snapshot {
+        if self.waiting == Some(Waiting::Line) {
+            if let Some(pending) = self.pending_input.clone() {
+                let max = pending.max.max(1);
+                if code == 13 {
+                    let base = pending.seg_addr;
+                    self.cpu.wr8(base + 1, self.line_buffer.len() as u8);
+                    for (index, value) in self.line_buffer.iter().copied().enumerate() {
+                        self.cpu.wr8(base + 2 + index, value);
+                    }
+                    self.cpu.wr8(base + 2 + self.line_buffer.len(), 13);
+                    self.cpu.line_ready = true;
+                    self.screen.put_char(10);
+                    self.finish_waiting();
+                } else if code == 8 {
+                    if self.line_buffer.pop().is_some() {
+                        self.screen.put_char(8);
+                        self.screen.put_char(32);
+                        self.screen.put_char(8);
+                    }
+                } else if code >= 32 && self.line_buffer.len() < max.saturating_sub(1).max(1) {
+                    self.line_buffer.push(code);
+                    self.screen.put_char(code);
+                }
+            }
+            return self.snapshot();
+        }
+        if self.waiting == Some(Waiting::Char) {
+            self.input.push(code);
+            if self.input.len() > 31 {
+                self.input.remove(0);
+            }
+            self.finish_waiting();
+            return self.snapshot();
+        }
+        if self.input.len() < 32 {
+            self.input.push(code);
+        }
+        self.snapshot()
+    }
+
+    pub fn clear_screen(&mut self) -> Snapshot {
+        self.screen.reset();
+        self.snapshot()
+    }
+
+    pub fn set_speed(&mut self, speed: u32) {
+        self.speed = speed;
+        if speed > HISTORY_MAX_SPEED {
+            self.history.clear();
+        }
+    }
+
+    pub fn memory_read(&self, address: usize, length: usize) -> Vec<u8> {
+        let count = length.min(4096);
+        let base = address & 0xfffff;
+        (0..count)
+            .map(|offset| self.cpu.mem[(base + offset) & 0xfffff])
+            .collect()
+    }
+
+    pub fn snapshot(&mut self) -> Snapshot {
+        let instructions = self
+            .program
+            .as_ref()
+            .map(|program| program.instructions.as_slice())
+            .unwrap_or(&[]);
+        let instruction_index = if instructions.is_empty() {
+            -1
+        } else {
+            self.cpu.ip.min(instructions.len() - 1) as isize
+        };
+        let instruction =
+            (instruction_index >= 0).then(|| &instructions[instruction_index as usize]);
+        let (code_bytes, data_bytes, data_labels) = self
+            .program
+            .as_ref()
+            .map(|program| {
+                let mut labels: Vec<DataLabelView> = program
+                    .data_labels
+                    .iter()
+                    .map(|(name, label)| DataLabelView {
+                        name: name.to_uppercase(),
+                        offset: label.offset,
+                    })
+                    .collect();
+                labels.sort_by_key(|label| label.offset);
+                (program.code_bytes, program.data.len(), labels)
+            })
+            .unwrap_or((0, 0, Vec::new()));
+
+        Snapshot {
+            status: self.status,
+            regs: self.cpu.r.to_vec(),
+            segs: self.cpu.s.to_vec(),
+            flags: self.cpu.f,
+            ip_idx: instruction_index,
+            ip_addr: instruction.map(|ins| ins.addr).unwrap_or(0x100),
+            exec_line: instruction.map(|ins| ins.line),
+            current: instruction
+                .map(|ins| ins.raw.clone())
+                .unwrap_or_else(|| "—".to_owned()),
+            cycles: self.cpu.cycles,
+            code_bytes,
+            data_bytes,
+            data_labels,
+            writes: self.cpu.drain_writes(),
+            screen_rev: self.screen.rev,
+            errors: self.errors.clone(),
+            dirty: self.dirty(),
+            waiting: self.waiting,
+            message: self.message.clone(),
+            can_step_back: !self.history.is_empty(),
+            history_depth: self.history.len(),
+            screen: self.screen.snapshot(),
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.source != self.assembled_source
+    }
+
+    fn exec_one(&mut self, running: bool) {
+        if self.speed <= HISTORY_MAX_SPEED {
+            self.capture_history();
+        } else {
+            self.history.clear();
+            self.cpu.recording = false;
+        }
+
+        let mut io = MachineIo {
+            screen: &mut self.screen,
+            input: &mut self.input,
+        };
+        match self.cpu.step(&mut io) {
+            Ok(()) => {
+                self.cpu.recording = false;
+                if let Some(entry) = self.history.last_mut() {
+                    entry.undo = std::mem::take(&mut self.cpu.undo_log);
+                }
+                if self.cpu.halted {
+                    self.status = Status::Halted;
+                    self.message = format!("halted after {} instructions", self.cpu.cycles);
+                } else {
+                    self.status = if running {
+                        Status::Running
+                    } else {
+                        Status::Paused
+                    };
+                    self.message = if running {
+                        "running".to_owned()
+                    } else {
+                        "paused — stepping".to_owned()
+                    };
+                }
+            }
+            Err(CpuError::NeedInput(need)) => {
+                self.cpu.recording = false;
+                self.history.pop();
+                self.handle_need_input(need, running);
+            }
+            Err(CpuError::Fault(message)) => {
+                self.cpu.recording = false;
+                self.history.pop();
+                self.status = Status::Error;
+                self.message = message.clone();
+                self.screen.system(&format!("[emu8086] fault: {message}"));
+            }
+        }
+    }
+
+    fn capture_history(&mut self) {
+        let screen_touched = self
+            .program
+            .as_ref()
+            .and_then(|program| program.instructions.get(self.cpu.ip))
+            .map(|ins| matches!(ins.op.as_str(), "INT" | "HLT" | "OUT"))
+            .unwrap_or(true);
+        let entry = HistoryEntry {
+            regs: self.cpu.r,
+            segs: self.cpu.s,
+            flags: self.cpu.f,
+            ip: self.cpu.ip,
+            cycles: self.cpu.cycles,
+            halted: self.cpu.halted,
+            line_ready: self.cpu.line_ready,
+            undo: Vec::new(),
+            input: self.input.clone(),
+            screen: screen_touched.then(|| self.screen.clone()),
+        };
+        self.cpu.undo_log.clear();
+        self.cpu.recording = true;
+        self.history.push(entry);
+        if self.history.len() > HISTORY_LIMIT {
+            self.history.remove(0);
+        }
+    }
+
+    fn handle_need_input(&mut self, need: NeedInput, running: bool) {
+        self.status_before_wait = if running {
+            Status::Running
+        } else {
+            Status::Paused
+        };
+        self.waiting = Some(match need.kind {
+            InputKind::Char => Waiting::Char,
+            InputKind::Line => Waiting::Line,
+        });
+        self.message = match need.kind {
+            InputKind::Line => {
+                self.line_buffer.clear();
+                format!("waiting for input line (AH=0Ah, max {})", need.max)
+            }
+            InputKind::Char if need.echo => "waiting for a key (input with echo)".to_owned(),
+            InputKind::Char => "waiting for a key (no echo)".to_owned(),
+        };
+        self.pending_input = Some(need);
+        self.status = Status::Waiting;
+    }
+
+    fn finish_waiting(&mut self) {
+        let resume = self.status_before_wait;
+        self.waiting = None;
+        self.pending_input = None;
+        self.status = resume;
+        if resume == Status::Paused {
+            self.exec_one(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machine_runs_program_and_reverses_a_step() {
+        let mut machine = Machine::new();
+        let assembled = machine.assemble(".CODE\nmain: MOV AX, 2\nADD AX, 3\nHLT");
+        assert_eq!(assembled.status, Status::Idle);
+
+        let first_step = machine.step();
+        assert_eq!(first_step.regs[0], 2);
+        let restored = machine.step_back();
+        assert_eq!(restored.regs[0], 0);
+
+        machine.run();
+        let finished = machine.tick(8);
+        assert_eq!(finished.status, Status::Halted);
+        assert_eq!(finished.regs[0], 5);
+    }
+
+    #[test]
+    fn machine_handles_dos_buffered_input() {
+        let mut machine = Machine::new();
+        let source = ".DATA\nbuf DB 4,0,5 DUP(?)\n.CODE\nmain: MOV AX,@DATA\nMOV DS,AX\nMOV DX,OFFSET buf\nMOV AH,0Ah\nINT 21h\nHLT";
+        assert_eq!(machine.assemble(source).status, Status::Idle);
+
+        machine.run();
+        assert_eq!(machine.tick(32).status, Status::Waiting);
+        machine.key(b'A');
+        machine.key(b'B');
+        assert_eq!(machine.key(13).status, Status::Running);
+
+        let finished = machine.tick(8);
+        assert_eq!(finished.status, Status::Halted);
+        assert_eq!(machine.memory_read(0x8000, 5), [4, 2, b'A', b'B', 13]);
+    }
+}

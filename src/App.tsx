@@ -15,10 +15,8 @@ import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, hex, fmtCount } from "./utils";
+import { cn, EXECUTION_SPEEDS, hex, fmtCount } from "./utils";
 import { useUpdateCheck } from "./update";
-
-const SPEEDS = [1, 2, 3, 10, 100, 1000, 15000, 2000000];
 
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size";
@@ -99,7 +97,9 @@ export default function App() {
 
     const { width, height } = TOOL_WINDOW_SIZE[name];
     const child = new WebviewWindow(label, {
-      url: `/?toolWindow=${name}&theme=${resolvedTheme}`,
+      url: name === "CPU"
+        ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
+        : `/?toolWindow=${name}&theme=${resolvedTheme}`,
       title: name,
       width,
       height,
@@ -307,7 +307,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    machine.speed = SPEEDS[speedIdx];
+    machine.speed = EXECUTION_SPEEDS[speedIdx];
   }, [machine, speedIdx]);
 
   useEffect(() => {
@@ -421,6 +421,23 @@ export default function App() {
       unlisten?.();
     };
   }, [machine]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<number>("cpu-tool-speed", (event) => {
+      if (Number.isInteger(event.payload)) {
+        setSpeedIdx(Math.min(EXECUTION_SPEEDS.length - 1, Math.max(0, event.payload)));
+      }
+    }).then((stopListening) => {
+      if (active) unlisten = stopListening;
+      else stopListening();
+    }).catch((error: unknown) => console.error("Unable to listen for CPU window speed changes.", error));
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
   const execLine =
     snap.status === "running" || snap.status === "paused" || snap.status === "waiting" || snap.status === "halted"
       ? snap.execLine
@@ -435,9 +452,6 @@ export default function App() {
 
       <Header
         onAssemble={() => void onAssemble()}
-        speeds={SPEEDS}
-        speedIdx={speedIdx}
-        onSpeedIdx={setSpeedIdx}
         examples={EXAMPLES}
         activeExample={activeExample}
         onPickExample={pickExample}
@@ -568,6 +582,9 @@ export default function App() {
           ? (
             <CpuPanel
               snap={snap}
+              speeds={EXECUTION_SPEEDS}
+              speedIdx={speedIdx}
+              onSpeedIdx={setSpeedIdx}
               onRun={() => void onRun()}
               onPause={() => dispatchCpuAction("pause")}
               onStep={() => dispatchCpuAction("step")}

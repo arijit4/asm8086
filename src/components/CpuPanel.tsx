@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Binary, Flag, Pause, Play, RotateCcw, StepBack, StepForward } from "lucide-react";
+import { Binary, Flag, Gauge, Minus, Pause, Play, Plus, RotateCcw, StepBack, StepForward } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
-import { cn, hex, groupBin } from "../utils";
+import { cn, fmtSpeed, hex, groupBin } from "../utils";
 
 /* Highlight a value only when it changed in the latest machine snapshot. */
 function useChanged(v: number, changeKey: number): boolean {
@@ -248,6 +248,9 @@ export default function CpuPanel({
   onStep,
   onStepBack,
   onReset,
+  speeds,
+  speedIdx,
+  onSpeedIdx,
   openTools = [],
   onLaunchTool,
   launchingTool = null,
@@ -258,6 +261,9 @@ export default function CpuPanel({
   onStep?: () => void;
   onStepBack?: () => void;
   onReset?: () => void;
+  speeds: number[];
+  speedIdx: number;
+  onSpeedIdx: (index: number) => void;
   openTools?: Array<"Console" | "Memory">;
   onLaunchTool?: (tool: "Console" | "Memory") => void;
   launchingTool?: "Console" | "Memory" | null;
@@ -334,6 +340,40 @@ export default function CpuPanel({
           >
             <Binary size={9} />
             {binMode ? "BIN" : "HEX"}
+          </button>
+        </div>
+        <div className="ml-auto flex min-w-0 items-center gap-1 text-zinc-400">
+          <Gauge size={11} className="shrink-0 text-zinc-500" />
+          <span className="shrink-0 font-mono text-[9px] text-zinc-500">{fmtSpeed(speeds[speedIdx])}</span>
+          <button
+            type="button"
+            onClick={() => onSpeedIdx(Math.max(0, speedIdx - 1))}
+            disabled={speedIdx === 0}
+            title="Decrease execution speed"
+            aria-label="Decrease execution speed"
+            className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded border border-white/10 enabled:hover:text-zinc-100 disabled:opacity-40"
+          >
+            <Minus size={10} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={speeds.length - 1}
+            step={1}
+            value={speedIdx}
+            onChange={(event) => onSpeedIdx(Number(event.target.value))}
+            className="slider min-w-8 w-12"
+            aria-label="Execution speed"
+          />
+          <button
+            type="button"
+            onClick={() => onSpeedIdx(Math.min(speeds.length - 1, speedIdx + 1))}
+            disabled={speedIdx === speeds.length - 1}
+            title="Increase execution speed"
+            aria-label="Increase execution speed"
+            className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded border border-white/10 enabled:hover:text-zinc-100 disabled:opacity-40"
+          >
+            <Plus size={10} />
           </button>
         </div>
       </header>

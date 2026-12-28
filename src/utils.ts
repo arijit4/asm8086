@@ -3,6 +3,8 @@ import { twMerge } from "tailwind-merge";
 
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
+export const EXECUTION_SPEEDS = [1, 2, 3, 10, 100, 1000, 15000, 2000000];
+
 export const hex = (v: number, w = 4): string =>
   (v & (w === 2 ? 0xff : w === 4 ? 0xffff : 0xfffff)).toString(16).toUpperCase().padStart(w, "0");
 

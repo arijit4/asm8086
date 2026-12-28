@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import {
   Hammer, File, FolderOpen, Download, ChevronDown,
-  Gauge, Check, ChevronRight, ArrowLeft, Info, X,
+  Check, ChevronRight, ArrowLeft, Info, X,
   Settings, Sun, Moon, Monitor, Minus, Plus, RefreshCw,
 } from "lucide-react";
 import type { Example } from "../examples";
-import { cn, fmtSpeed } from "../utils";
+import { cn } from "../utils";
 
 type Theme = "dark" | "light" | "system";
 
@@ -75,9 +75,6 @@ function Btn({ icon, label, onClick, disabled, variant = "ghost", pulse }: BtnPr
 
 interface Props {
   onAssemble: () => void;
-  speeds: number[];
-  speedIdx: number;
-  onSpeedIdx: (i: number) => void;
   examples: Example[];
   activeExample: string;
   onPickExample: (e: Example) => void;
@@ -103,7 +100,7 @@ export default function Header(p: Props) {
   const [fileOpen, setFileOpen] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"Appearance" | "Editor" | "Execution" | "Updates" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<"Appearance" | "Editor" | "Updates" | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -412,15 +409,6 @@ export default function Header(p: Props) {
                     </div>
                   </div>
                 )}
-                {settingsSection === "Execution" && (
-                  <div className="space-y-2 p-2">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-300">
-                      <span className="flex items-center gap-2"><Gauge size={13} />Speed</span>
-                      <span className="font-mono text-zinc-500">{fmtSpeed(p.speeds[p.speedIdx])}</span>
-                    </div>
-                    <input type="range" min={0} max={p.speeds.length - 1} step={1} value={p.speedIdx} onChange={(event) => p.onSpeedIdx(Number(event.target.value))} className="slider w-full" aria-label="Emulation speed" />
-                  </div>
-                )}
                 {settingsSection === "Updates" && (
                   <div className="p-2">
                     <button onClick={p.onCheckForUpdate} disabled={p.checkingForUpdate} className="flex w-full items-center justify-between py-1 text-left text-[11px] text-zinc-300 hover:text-zinc-100 disabled:opacity-50">
@@ -433,7 +421,7 @@ export default function Header(p: Props) {
               </>
             ) : (
               <div>
-                {(["Appearance", "Editor", "Execution", "Updates"] as const).map((section) => (
+                {(["Appearance", "Editor", "Updates"] as const).map((section) => (
                   <button key={section} onClick={() => setSettingsSection(section)} className="flex w-full items-center justify-between px-2 py-2 text-left text-[11px] text-zinc-300 hover:bg-white/[0.04]">
                     {section}<ChevronRight size={12} className="text-zinc-500" />
                   </button>

@@ -30,7 +30,7 @@ Features supported out-of-the-box:
 | Syntax highlighting                            | ✅      | ⚠️      |
 | VIM keybindings                                | ✅      | ❌      |
 | Dark theme                                     | ✅      | ❌      |
-| Built-in examples to learn from                | ✅      | ❌      |
+| Built-in examples to learn from                | ✅      | ✅      |
 | Code autoformatting `Ctrl + Alt + f`           | ✅      | ❌      |
 | Meaningful error messages                      | ✅      | ❌      |
 | Code auto-completion                           | ✅      | ❌      |

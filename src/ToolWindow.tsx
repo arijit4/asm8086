@@ -7,6 +7,7 @@ import { Machine, type Snapshot } from "./emulator/machine";
 import CpuPanel from "./components/CpuPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import MemoryPanel from "./components/MemoryPanel";
+import { EXECUTION_SPEEDS } from "./utils";
 
 export type ToolWindowName = "CPU" | "Console" | "Memory";
 type LaunchableTool = Exclude<ToolWindowName, "CPU">;
@@ -21,6 +22,10 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   if (!machineRef.current) machineRef.current = new Machine();
   const machine = machineRef.current;
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
+  const [speedIdx, setSpeedIdx] = useState(() => {
+    const value = Number(new URLSearchParams(window.location.search).get("speedIdx"));
+    return Number.isInteger(value) ? Math.min(EXECUTION_SPEEDS.length - 1, Math.max(0, value)) : 3;
+  });
   const [openTools, setOpenTools] = useState<LaunchableTool[]>([]);
   const [openingTool, setOpeningTool] = useState<LaunchableTool | null>(null);
   const sendCpuAction = (action: "run" | "pause" | "step" | "step-back" | "reset") => {
@@ -137,6 +142,15 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       {name === "CPU" ? (
         <CpuPanel
           snap={snap}
+          speeds={EXECUTION_SPEEDS}
+          speedIdx={speedIdx}
+          onSpeedIdx={(index) => {
+            setSpeedIdx(index);
+            if (isTauri()) {
+              void emitTo("main", "cpu-tool-speed", index)
+                .catch((error: unknown) => console.error("Unable to update execution speed from the CPU window.", error));
+            }
+          }}
           onRun={() => sendCpuAction("run")}
           onPause={() => sendCpuAction("pause")}
           onStep={() => sendCpuAction("step")}

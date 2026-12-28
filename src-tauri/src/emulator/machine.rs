@@ -69,6 +69,30 @@ pub struct Snapshot {
     pub can_step_back: bool,
     pub history_depth: usize,
     pub screen: ScreenSnapshot,
+    pub trace_session: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceEntry {
+    pub cycle: u64,
+    pub line: Option<usize>,
+    pub instruction: String,
+    pub regs: Vec<u16>,
+    pub segs: Vec<u16>,
+    pub flags: u16,
+    pub ip_addr: u16,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceBatch {
+    pub session: u64,
+    pub revision: u64,
+    pub initial: TraceEntry,
+    pub cursor: usize,
+    pub total: usize,
+    pub entries: Vec<TraceEntry>,
 }
 
 #[derive(Clone, Debug)]
@@ -254,6 +278,10 @@ pub struct Machine {
     speed: u32,
     message: String,
     history: Vec<HistoryEntry>,
+    trace_session: u64,
+    trace_revision: u64,
+    trace_initial: TraceEntry,
+    trace_entries: Vec<TraceEntry>,
     input: Vec<u8>,
     waiting: Option<Waiting>,
     status_before_wait: Status,
@@ -280,6 +308,18 @@ impl Machine {
             speed: 2000,
             message: "ready".to_owned(),
             history: Vec::new(),
+            trace_session: 0,
+            trace_revision: 0,
+            trace_initial: TraceEntry {
+                cycle: 0,
+                line: None,
+                instruction: "Initial state".to_owned(),
+                regs: vec![0; 8],
+                segs: vec![0; 4],
+                flags: 2,
+                ip_addr: 0x100,
+            },
+            trace_entries: Vec::new(),
             input: Vec::new(),
             waiting: None,
             status_before_wait: Status::Paused,
@@ -289,6 +329,10 @@ impl Machine {
     }
 
     pub fn assemble(&mut self, source: &str) -> Snapshot {
+        self.trace_session = self.trace_session.wrapping_add(1);
+        self.trace_revision = 0;
+        self.trace_entries.clear();
+        self.trace_initial = self.trace_entry(None, "Initial state".to_owned());
         self.source = source.to_owned();
         self.status = Status::Idle;
         self.waiting = None;
@@ -333,6 +377,7 @@ impl Machine {
             0x100 + program.entry_index * 4
         ));
         self.program = Some(program);
+        self.trace_initial = self.trace_entry(None, "Initial state".to_owned());
         self.snapshot()
     }
 
@@ -415,6 +460,9 @@ impl Machine {
         self.waiting = None;
         self.pending_input = None;
         self.status = Status::Paused;
+        self.trace_entries
+            .retain(|trace_entry| trace_entry.cycle <= self.cpu.cycles);
+        self.trace_revision = self.trace_revision.wrapping_add(1);
         self.message = format!("stepped back — {} instructions executed", self.cpu.cycles);
         self.snapshot()
     }
@@ -494,6 +542,21 @@ impl Machine {
             .collect()
     }
 
+    pub fn trace_since(&self, session: u64, revision: u64, cursor: usize) -> TraceBatch {
+        let reset = session != self.trace_session
+            || revision != self.trace_revision
+            || cursor > self.trace_entries.len();
+        let start = if reset { 0 } else { cursor };
+        TraceBatch {
+            session: self.trace_session,
+            revision: self.trace_revision,
+            initial: self.trace_initial.clone(),
+            cursor: self.trace_entries.len(),
+            total: self.trace_entries.len(),
+            entries: self.trace_entries[start..].to_vec(),
+        }
+    }
+
     pub fn snapshot(&mut self) -> Snapshot {
         let instructions = self
             .program
@@ -548,6 +611,25 @@ impl Machine {
             can_step_back: !self.history.is_empty(),
             history_depth: self.history.len(),
             screen: self.screen.snapshot(),
+            trace_session: self.trace_session,
+        }
+    }
+
+    fn trace_entry(&self, line: Option<usize>, instruction: String) -> TraceEntry {
+        let ip_addr = self
+            .program
+            .as_ref()
+            .and_then(|program| program.instructions.get(self.cpu.ip))
+            .map(|instruction| instruction.addr)
+            .unwrap_or(0x100);
+        TraceEntry {
+            cycle: self.cpu.cycles,
+            line,
+            instruction,
+            regs: self.cpu.r.to_vec(),
+            segs: self.cpu.s.to_vec(),
+            flags: self.cpu.f,
+            ip_addr,
         }
     }
 
@@ -556,6 +638,11 @@ impl Machine {
     }
 
     fn exec_one(&mut self, running: bool) {
+        let executed = self
+            .program
+            .as_ref()
+            .and_then(|program| program.instructions.get(self.cpu.ip))
+            .map(|instruction| (instruction.line, instruction.raw.clone()));
         if self.speed <= HISTORY_MAX_SPEED {
             self.capture_history();
         } else {
@@ -569,6 +656,10 @@ impl Machine {
         };
         match self.cpu.step(&mut io) {
             Ok(()) => {
+                if let Some((line, instruction)) = executed {
+                    self.trace_entries
+                        .push(self.trace_entry(Some(line), instruction));
+                }
                 self.cpu.recording = false;
                 if let Some(entry) = self.history.last_mut() {
                     entry.undo = std::mem::take(&mut self.cpu.undo_log);
@@ -700,5 +791,56 @@ mod tests {
         let finished = machine.tick(8);
         assert_eq!(finished.status, Status::Halted);
         assert_eq!(machine.memory_read(0x8000, 5), [4, 2, b'A', b'B', 13]);
+    }
+
+    #[test]
+    fn trace_starts_with_initial_state_and_tracks_steps_and_undo() {
+        let mut machine = Machine::new();
+        let assembled = machine.assemble(".CODE\nmain: MOV AX, 2\nADD AX, 3\nHLT");
+        let initial_session = assembled.trace_session;
+        let initial = machine.trace_since(initial_session, 0, 0);
+        assert_eq!(initial.initial.instruction, "Initial state");
+        assert_eq!(initial.initial.regs[0], 0);
+        assert!(initial.entries.is_empty());
+
+        machine.step();
+        machine.step();
+        let trace = machine.trace_since(initial_session, 0, 0);
+        assert_eq!(trace.entries.len(), 2);
+        assert_eq!(trace.entries[0].regs[0], 2);
+        assert_eq!(trace.entries[1].regs[0], 5);
+        assert_eq!(trace.entries[0].line, Some(2));
+
+        machine.step_back();
+        let rewound = machine.trace_since(initial_session, 0, 2);
+        assert_eq!(rewound.entries.len(), 1);
+        assert_eq!(rewound.entries[0].regs[0], 2);
+        assert_ne!(rewound.revision, trace.revision);
+
+        let assembled_again = machine.assemble(".CODE\nmain: MOV AX, 9\nHLT");
+        let restarted = machine.trace_since(initial_session, rewound.revision, 1);
+        assert_ne!(assembled_again.trace_session, initial_session);
+        assert_eq!(restarted.initial.regs[0], 0);
+        assert!(restarted.entries.is_empty());
+    }
+
+    #[test]
+    fn trace_keeps_every_instruction_from_a_run_tick() {
+        let mut machine = Machine::new();
+        let assembled = machine.assemble(".CODE\nmain: MOV AX, 2\nADD AX, 3\nHLT");
+        machine.run();
+        let finished = machine.tick(8);
+        let trace = machine.trace_since(assembled.trace_session, 0, 0);
+
+        assert_eq!(finished.status, Status::Halted);
+        assert_eq!(trace.entries.len(), 3);
+        assert_eq!(
+            trace
+                .entries
+                .iter()
+                .map(|entry| entry.line)
+                .collect::<Vec<_>>(),
+            [Some(2), Some(3), Some(4)]
+        );
     }
 }

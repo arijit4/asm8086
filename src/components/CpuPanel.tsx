@@ -264,9 +264,9 @@ export default function CpuPanel({
   speeds: number[];
   speedIdx: number;
   onSpeedIdx: (index: number) => void;
-  openTools?: Array<"Console" | "Memory">;
-  onLaunchTool?: (tool: "Console" | "Memory") => void;
-  launchingTool?: "Console" | "Memory" | null;
+  openTools?: Array<"Console" | "Memory" | "Trace">;
+  onLaunchTool?: (tool: "Console" | "Memory" | "Trace") => void;
+  launchingTool?: "Console" | "Memory" | "Trace" | null;
 }) {
   const [binMode, setBinMode] = useState(false);
   const r = snap.regs; // AX CX DX BX SP BP SI DI
@@ -429,7 +429,7 @@ export default function CpuPanel({
         <span className="mr-auto text-[8.5px] font-bold uppercase tracking-[0.16em] text-zinc-600">
           Windows
         </span>
-        {(["Console", "Memory"] as const).map((tool) => {
+        {(["Console", "Memory", "Trace"] as const).map((tool) => {
           const isOpen = openTools.includes(tool);
           return (
             <button

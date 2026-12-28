@@ -1,5 +1,5 @@
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { tags } from "@lezer/highlight";
+import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import type { Extension } from "@codemirror/state";
 
 const MNEMONICS = new Set([
@@ -189,6 +189,42 @@ export const asm8086 = StreamLanguage.define<AsmState>({
     commentTokens: { line: ";" },
   },
 });
+
+export interface AssemblyHighlightPart {
+  text: string;
+  className: string;
+}
+
+const traceHighlighter = tagHighlighter([
+  { tag: tags.comment, class: "trace-asm-comment" },
+  { tag: tags.string, class: "trace-asm-string" },
+  { tag: tags.number, class: "trace-asm-number" },
+  { tag: tags.keyword, class: "trace-asm-keyword" },
+  { tag: tags.atom, class: "trace-asm-mnemonic" },
+  { tag: tags.typeName, class: "trace-asm-register" },
+  { tag: tags.labelName, class: "trace-asm-label" },
+  { tag: tags.operator, class: "trace-asm-operator" },
+  { tag: tags.punctuation, class: "trace-asm-punctuation" },
+]);
+const assemblyLineCache = new Map<string, AssemblyHighlightPart[]>();
+
+export function highlightAssemblyLine(line: string): AssemblyHighlightPart[] {
+  const cached = assemblyLineCache.get(line);
+  if (cached) return cached;
+
+  const parts: AssemblyHighlightPart[] = [];
+  let position = 0;
+  highlightTree(asm8086.parser.parse(line), traceHighlighter, (from, to, className) => {
+    if (from > position) parts.push({ text: line.slice(position, from), className: "" });
+    parts.push({ text: line.slice(from, to), className });
+    position = to;
+  });
+  if (position < line.length) parts.push({ text: line.slice(position), className: "" });
+
+  if (assemblyLineCache.size >= 512) assemblyLineCache.clear();
+  assemblyLineCache.set(line, parts);
+  return parts;
+}
 
 const darkHighlight = HighlightStyle.define([
   { tag: tags.comment, color: "#4b5563", fontStyle: "italic" },

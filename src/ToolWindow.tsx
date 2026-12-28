@@ -7,14 +7,16 @@ import { Machine, type Snapshot } from "./emulator/machine";
 import CpuPanel from "./components/CpuPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import MemoryPanel from "./components/MemoryPanel";
+import TracePanel from "./components/TracePanel";
 import { EXECUTION_SPEEDS } from "./utils";
 
-export type ToolWindowName = "CPU" | "Console" | "Memory";
+export type ToolWindowName = "CPU" | "Console" | "Memory" | "Trace";
 type LaunchableTool = Exclude<ToolWindowName, "CPU">;
 
 const LAUNCHABLE_TOOL_SIZE: Record<LaunchableTool, { width: number; height: number }> = {
   Console: { width: 640, height: 500 },
   Memory: { width: 720, height: 250 },
+  Trace: { width: 1000, height: 520 },
 };
 
 export default function ToolWindow({ name }: { name: ToolWindowName }) {
@@ -34,13 +36,15 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   };
 
   const refreshOpenTools = async () => {
-    const [consoleWindow, memoryWindow] = await Promise.all([
+    const [consoleWindow, memoryWindow, traceWindow] = await Promise.all([
       WebviewWindow.getByLabel("console-tool"),
       WebviewWindow.getByLabel("memory-tool"),
+      WebviewWindow.getByLabel("trace-tool"),
     ]);
     setOpenTools([
       ...(consoleWindow ? ["Console" as const] : []),
       ...(memoryWindow ? ["Memory" as const] : []),
+      ...(traceWindow ? ["Trace" as const] : []),
     ]);
   };
 
@@ -162,8 +166,10 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
         />
       ) : name === "Console" ? (
         <ConsolePanel machine={machine} snap={snap} />
-      ) : (
+      ) : name === "Memory" ? (
         <MemoryPanel machine={machine} snap={snap} />
+      ) : (
+        <TracePanel machine={machine} />
       )}
     </main>
   );

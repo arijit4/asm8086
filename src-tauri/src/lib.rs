@@ -3,7 +3,7 @@ pub mod emulator;
 use std::sync::{Mutex, MutexGuard};
 use tauri::State;
 
-use emulator::machine::{Machine, Snapshot};
+use emulator::machine::{Machine, Snapshot, TraceBatch};
 
 #[derive(Default)]
 struct EmulatorState {
@@ -25,6 +25,16 @@ fn emu_assemble(source: String, state: State<'_, EmulatorState>) -> Result<Snaps
 #[tauri::command]
 fn emu_snapshot(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
     Ok(lock_machine(&state)?.snapshot())
+}
+
+#[tauri::command]
+fn emu_trace_since(
+    session: u64,
+    revision: u64,
+    cursor: usize,
+    state: State<'_, EmulatorState>,
+) -> Result<TraceBatch, String> {
+    Ok(lock_machine(&state)?.trace_since(session, revision, cursor))
 }
 
 #[tauri::command]
@@ -84,6 +94,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             emu_assemble,
             emu_snapshot,
+            emu_trace_since,
             emu_run,
             emu_pause,
             emu_step,

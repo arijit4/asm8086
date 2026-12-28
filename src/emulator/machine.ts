@@ -29,6 +29,26 @@ export interface Snapshot {
   canStepBack: boolean;
   historyDepth: number;
   screen: { rows: string[]; sys: boolean[]; row: number; col: number; rev: number };
+  traceSession: number;
+}
+
+export interface TraceEntry {
+  cycle: number;
+  line: number | null;
+  instruction: string;
+  regs: number[];
+  segs: number[];
+  flags: number;
+  ipAddr: number;
+}
+
+export interface TraceBatch {
+  session: number;
+  revision: number;
+  initial: TraceEntry;
+  cursor: number;
+  total: number;
+  entries: TraceEntry[];
 }
 
 const emptySnapshot = (): Snapshot => ({
@@ -53,6 +73,7 @@ const emptySnapshot = (): Snapshot => ({
   canStepBack: false,
   historyDepth: 0,
   screen: { rows: [""], sys: [false], row: 0, col: 0, rev: 0 },
+  traceSession: 0,
 });
 
 export class Machine {
@@ -181,6 +202,10 @@ export class Machine {
 
   readMemory(address: number, length: number): Promise<number[]> {
     return invoke<number[]>("emu_memory_read", { address, length });
+  }
+
+  readTrace(session: number, revision: number, cursor: number): Promise<TraceBatch> {
+    return invoke<TraceBatch>("emu_trace_since", { session, revision, cursor });
   }
 
   private apply(snapshot: Snapshot) {

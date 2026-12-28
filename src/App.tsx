@@ -14,6 +14,7 @@ import { formatAssembly } from "./editor/asm8086";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
+import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
 import { cn, EXECUTION_SPEEDS, hex, fmtCount } from "./utils";
 import { useUpdateCheck } from "./update";
@@ -21,13 +22,14 @@ import { useUpdateCheck } from "./update";
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size";
 type Theme = "dark" | "light" | "system";
-type ToolWindow = "CPU" | "Console" | "Memory";
+type ToolWindow = "CPU" | "Console" | "Memory" | "Trace";
 type CpuAction = "run" | "pause" | "step" | "step-back" | "reset";
 type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
 const TOOL_WINDOW_SIZE: Record<ToolWindow, { width: number; height: number }> = {
   CPU: { width: 440, height: 440 },
   Console: { width: 640, height: 500 },
   Memory: { width: 720, height: 250 },
+  Trace: { width: 1000, height: 520 },
 };
 
 function containsConsoleIo(source: string): boolean {
@@ -590,7 +592,7 @@ export default function App() {
               onStep={() => dispatchCpuAction("step")}
               onStepBack={() => dispatchCpuAction("step-back")}
               onReset={() => dispatchCpuAction("reset")}
-              openTools={toolWindows.reduce<Array<"Console" | "Memory">>((open, tool) => {
+              openTools={toolWindows.reduce<Array<"Console" | "Memory" | "Trace">>((open, tool) => {
                 if (tool.name !== "CPU") open.push(tool.name);
                 return open;
               }, [])}
@@ -599,7 +601,9 @@ export default function App() {
           )
           : entry.name === "Console"
             ? <ConsolePanel machine={machine} snap={snap} />
-            : <MemoryPanel machine={machine} snap={snap} />;
+            : entry.name === "Memory"
+              ? <MemoryPanel machine={machine} snap={snap} />
+              : <TracePanel machine={machine} />;
         return createPortal(
           entry.inApp ? (
             <div className="in-app-tool-window flex h-full w-full flex-col border border-[var(--app-border)] bg-[var(--app-surface)]">

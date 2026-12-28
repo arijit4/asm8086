@@ -215,6 +215,10 @@ pre {
 .cell-flash {
   color: #fcd34d !important;
 }
+.trace-value-changed {
+  color: #fcd34d !important;
+  background-color: rgba(234, 179, 8, 0.12);
+}
 @keyframes cell-flash-light {
   0% {
     color: #b45309;
@@ -226,6 +230,10 @@ pre {
 html[data-theme="light"] .cell-flash {
   color: #b45309 !important;
   animation-name: cell-flash-light;
+}
+html[data-theme="light"] .trace-value-changed {
+  color: #b45309 !important;
+  background-color: rgba(245, 158, 11, 0.16);
 }
 /* ---------- status dot ---------- */
 .dot-pulse {
@@ -395,10 +403,30 @@ html[data-theme="light"] .cm-tooltip-autocomplete .cm-completionDetail {
   box-shadow: inset 2px 0 0 #10b981;
 }
 
+.trace-asm-comment { color: #4b5563; font-style: italic; }
+.trace-asm-string { color: #bef264; }
+.trace-asm-number { color: #5eead4; }
+.trace-asm-keyword { color: #c4b5fd; }
+.trace-asm-mnemonic { color: #7dd3fc; }
+.trace-asm-register { color: #fbbf24; }
+.trace-asm-label { color: #f472b6; }
+.trace-asm-operator { color: #e879f9; }
+.trace-asm-punctuation { color: #63666f; }
+
 html[data-theme="light"] .cm-exec-line {
   background: linear-gradient(90deg, rgba(5, 150, 105, 0.2), rgba(5, 150, 105, 0.06) 70%, transparent) !important;
   box-shadow: inset 2px 0 0 #047857;
 }
+
+html[data-theme="light"] .trace-asm-comment { color: #64748b; }
+html[data-theme="light"] .trace-asm-string { color: #15803d; }
+html[data-theme="light"] .trace-asm-number { color: #0f766e; }
+html[data-theme="light"] .trace-asm-keyword { color: #7c3aed; }
+html[data-theme="light"] .trace-asm-mnemonic { color: #0369a1; }
+html[data-theme="light"] .trace-asm-register { color: #b45309; }
+html[data-theme="light"] .trace-asm-label { color: #be185d; }
+html[data-theme="light"] .trace-asm-operator { color: #a21caf; }
+html[data-theme="light"] .trace-asm-punctuation { color: #64748b; }
 
 /* ---------- vim mode & search panels (dark theme) ---------- */
 .cm-editor .cm-fat-cursor {
@@ -510,6 +538,37 @@ html[data-theme="light"] .cm-exec-line {
 }
 .spin-once {
   animation: spin-once 0.5s ease;
+}
+
+@keyframes trace-chip-lift {
+  from {
+    filter: drop-shadow(0 1px 2px rgba(16, 185, 129, 0.25));
+  }
+  to {
+    filter: drop-shadow(0 5px 8px rgba(16, 185, 129, 0.55));
+  }
+}
+.trace-chip-dragging {
+  animation: trace-chip-lift 0.4s ease-in-out infinite alternate;
+  transition: transform 70ms linear;
+}
+@keyframes trace-chip-dropped {
+  0% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.trace-chip-dropped {
+  animation: trace-chip-dropped 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-chip-dragging,
+  .trace-chip-dropped {
+    animation: none;
+    transition: none;
+  }
 }
 
 .tool-window-wrap,

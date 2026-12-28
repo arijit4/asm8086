@@ -34,6 +34,7 @@ Features supported out-of-the-box:
 | Code autoformatting `Ctrl + Alt + f`           | ✅      | ❌      |
 | Meaningful error messages                      | ✅      | ❌      |
 | Code auto-completion                           | ✅      | ❌      |
+| Trace registers and flags                      | ✅      | ❌      |
 
 ## Emulator backend
 

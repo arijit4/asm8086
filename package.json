@@ -7,9 +7,8 @@
     "prebuild": "node scripts/sync-version.mjs",
     "pretauri": "node scripts/sync-version.mjs",
     "tauri": "tauri",
-    "tauri:build": "tauri build && node scripts/cleanup-tauri-target.mjs",
+    "tauri:build": "node scripts/release.mjs && node scripts/cleanup-tauri-target.mjs",
     "dev": "vite",
-    "release:build": "node scripts/sync-version.mjs && node scripts/release.mjs check && tauri build --config src-tauri/tauri.release.conf.json && node scripts/release.mjs manifest",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "build": "vite build",
     "preview": "vite preview"

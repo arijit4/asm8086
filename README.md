@@ -86,10 +86,7 @@ The interface is React and TypeScript in `src/`; the assembler and CPU are Rust 
 npm install
 npx tauri dev        # run the app
 npm test             # emulator tests
-npm run tauri:build  # build installers, then clear Rust build caches
 ```
-
-Installers are written to `src-tauri/target/release/bundle/`.
 
 ## Releasing
 
@@ -103,8 +100,8 @@ Keep the private key and password backed up and out of the repository. Without t
 For each release:
 
 1. Raise `version` in `package.json`.
-2. Run `.\scripts\release.ps1` and enter the key password.
-3. Create a GitHub release tagged `v<version>` and attach the `-setup.exe`, the `.msi` and `latest.json` from `src-tauri/target/release/bundle/`.
+2. Run `npm run tauri:build` and enter the key password. It builds the signed installers, the portable exe and `latest.json`, then clears the Rust build caches.
+3. Create a GitHub release tagged `v<version>` and attach the files it lists from `src-tauri/target/release/bundle/`.
 
 The portable exe can't update itself; it links to the release page.
 

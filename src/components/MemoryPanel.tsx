@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, LocateFixed } from "lucide-react";
+import { cp437Char } from "../cp437";
 import type { Machine, Snapshot } from "../emulator/machine";
 import { cn, hex } from "../utils";
 
@@ -157,7 +158,7 @@ export default function MemoryPanel({
                   <td className="w-[150px] select-none whitespace-pre pl-2 text-faint">
                     {Array.from({ length: COLS }).map((_, c) => {
                       const v = memory[r * COLS + c] ?? 0;
-                      return v >= 32 && v < 127 ? String.fromCharCode(v) : "·";
+                      return v >= 32 && v !== 127 && v !== 255 ? cp437Char(v) : "·";
                     })}
                     {label && (
                       <span className="ml-2 rounded border border-line bg-hover px-1 text-[11px] font-bold tracking-wider text-muted">

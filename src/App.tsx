@@ -10,7 +10,8 @@ import { Machine, type Snapshot } from "./emulator/machine";
 import { EXAMPLES } from "./examples";
 import Header, { type Theme } from "./components/Header";
 import { Button, IconButton, Modal } from "./components/ui";
-import { useDocument } from "./useDocument";
+import EditorArea from "./components/EditorArea";
+import { docName, isDirty, useWorkspace } from "./useWorkspace";
 import CodeEditor, { jumpToLine } from "./components/CodeEditor";
 import { formatAssembly } from "./editor/asm8086";
 import CpuPanel from "./components/CpuPanel";
@@ -37,7 +38,6 @@ export default function App() {
   const machine = machineRef.current;
 
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
-  const [code, setCode] = useState(EXAMPLES[0].code);
   const [speedIdx, setSpeedIdx] = useState(3);
   const [vimOn, setVimOn] = useState(false);
   const [completionOn, setCompletionOn] = useState(true);
@@ -57,7 +57,12 @@ export default function App() {
     const stored = Number(localStorage.getItem(FONT_SIZE_KEY) ?? 13);
     return Number.isFinite(stored) ? Math.min(24, Math.max(9, stored)) : 13;
   });
-  const viewRef = useRef<EditorView | null>(null);
+  const viewsRef = useRef(new Map<number, EditorView>());
+  /** The document loaded into the emulator. */
+  const [programId, setProgramId] = useState(0);
+  const programRef = useRef(0);
+  /** True from Run/Assemble until the CPU window closes; the program then stays put. */
+  const sessionRef = useRef(false);
   const dirtyRef = useRef(false);
   const confirmDiscardRef = useRef<() => Promise<boolean>>(async () => true);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
@@ -200,6 +205,7 @@ export default function App() {
   };
 
   const endRunSession = (cpuWindowIsClosing = false) => {
+    sessionRef.current = false;
     if (endingSessionRef.current) return;
     endingSessionRef.current = true;
     void Promise.all([machine.assemble(), closeAllToolWindows(cpuWindowIsClosing)])
@@ -327,52 +333,84 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const onChange = (v: string) => {
-    setCode(v);
-    machine.setSource(v);
+  const ws = useWorkspace({ initial: EXAMPLES[0], notify });
+  dirtyRef.current = ws.docs.some(isDirty);
+  confirmDiscardRef.current = ws.confirmDiscardAll;
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
+
+  const loadProgram = (id: number) => {
+    programRef.current = id;
+    setProgramId(id);
+    machine.setSource(ws.find(id)?.code ?? "");
   };
 
-  const loadCode = (nextCode: string) => {
-    onChange(nextCode);
-    void machine.assemble();
+  const onChange = (id: number, code: string) => {
+    ws.edit(id, code);
+    if (id === programRef.current) machine.setSource(code);
   };
 
-  const doc = useDocument({ code, initialTitle: EXAMPLES[0].title, load: loadCode, notify });
-  dirtyRef.current = doc.dirty;
-  confirmDiscardRef.current = doc.confirmDiscard;
-  const docRef = useRef(doc);
-  docRef.current = doc;
+  // Outside a run session, status and errors follow whichever file is in front.
+  // Closing the file being debugged ends the session.
+  const programOpen = ws.docs.some((doc) => doc.id === programId);
+  useEffect(() => {
+    if (programOpen && (sessionRef.current || programId === ws.activeId)) return;
+    loadProgram(ws.activeId);
+    if (programOpen) void machine.assemble();
+    else endRunSession();
+  }, [ws.activeId, programOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "s") {
-        event.preventDefault();
-        void (event.shiftKey ? docRef.current.saveAs() : docRef.current.save());
-      } else if (!event.defaultPrevented && !event.shiftKey && (key === "o" || key === "n")) {
-        // defaultPrevented: Vim mode has already claimed the key.
-        event.preventDefault();
-        void (key === "o" ? docRef.current.openFile() : docRef.current.newFile());
+      const actions = wsRef.current;
+      let action: (() => unknown) | null = null;
+      if (key === "s") action = () => (event.shiftKey ? actions.saveAs() : actions.save());
+      else if (key === "tab") action = () => actions.cycle(event.shiftKey ? -1 : 1);
+      // defaultPrevented: Vim mode has already claimed the key.
+      else if (!event.defaultPrevented && !event.shiftKey) {
+        if (key === "o") action = actions.openFile;
+        else if (key === "n") action = actions.newFile;
+        else if (key === "w") action = () => actions.close();
+        else if (key === "\\") action = () => actions.split("row");
       }
+      if (!action) return;
+      event.preventDefault();
+      if (!document.querySelector('[role="dialog"]')) void action();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Keep the cursor in whichever editor is in front.
+  useEffect(() => {
+    // Next frame: a new editor has to exist and be visible first.
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector('[role="dialog"]')) viewsRef.current.get(ws.activeId)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ws.activeId]);
+
   const onAssemble = async () => {
     try {
-      if (await machine.assemble()) openToolWindow("CPU");
+      loadProgram(ws.currentId());
+      sessionRef.current = await machine.assemble();
+      if (sessionRef.current) openToolWindow("CPU");
     } catch (error) {
       console.error("Unable to assemble the program.", error);
       notify("Couldn't assemble the program.", true);
     }
   };
 
-  const onRun = async () => {
+  /** `id` is the file to run; the CPU window resumes the one already loaded. */
+  const onRun = async (id = ws.currentId()) => {
     try {
+      loadProgram(id);
+      const code = machine.source;
       const status = machine.snapshot().status;
       if ((machine.dirty || status === "halted" || status === "error") && !(await machine.assemble())) return;
+      sessionRef.current = true;
       openToolWindow("CPU");
       if (containsConsoleIo(code)) {
         openToolWindow("Console");
@@ -392,7 +430,7 @@ export default function App() {
   const handleCpuAction = async (action: CpuAction) => {
     switch (action) {
       case "run":
-        await onRun();
+        await onRun(programRef.current);
         break;
       case "pause":
         await machine.pause();
@@ -459,6 +497,7 @@ export default function App() {
       : null;
 
   const running = snap.status === "running";
+  const program = ws.find(programId);
 
   return (
     <div
@@ -471,14 +510,14 @@ export default function App() {
       <UpdateNotice release={showNotice ? release : null} onDismiss={dismissRelease} />
 
       <Header
-        docName={doc.name}
-        dirty={doc.dirty}
-        onNew={() => void doc.newFile()}
-        onOpen={() => void doc.openFile()}
-        onSave={() => void doc.save()}
-        onSaveAs={() => void doc.saveAs()}
+        onNew={ws.newFile}
+        onOpen={() => void ws.openFile()}
+        onSave={() => void ws.save()}
+        onSaveAs={() => void ws.saveAs()}
+        onClose={() => void ws.close()}
+        onSplit={ws.split}
         examples={EXAMPLES}
-        onPickExample={(example) => void doc.openExample(example.title, example.code)}
+        onPickExample={(example) => ws.openExample(example.title, example.code)}
         onAssemble={() => void onAssemble()}
         onRun={() => void onRun()}
         running={running}
@@ -497,18 +536,27 @@ export default function App() {
       />
 
       <main className="min-h-0 flex-1">
-        <CodeEditor
-          value={code}
-          onChange={onChange}
-          execLine={execLine}
-          running={running}
-          vimEnabled={vimOn}
-          completionEnabled={completionOn}
-          onRunShortcut={onRun}
-          onStepShortcut={() => machine.step()}
-          onFormatShortcut={formatAssembly}
-          onViewReady={(v) => (viewRef.current = v)}
-          fontSize={editorFontSize}
+        <EditorArea
+          workspace={ws}
+          renderEditor={(id) => (
+            <CodeEditor
+              value={ws.find(id)?.code ?? ""}
+              onChange={(code) => onChange(id, code)}
+              execLine={id === programId ? execLine : null}
+              running={id === programId && running}
+              vimEnabled={vimOn}
+              completionEnabled={completionOn}
+              onRunShortcut={() => void onRun(id)}
+              onStepShortcut={() => {
+                if (!sessionRef.current) loadProgram(id);
+                sessionRef.current = true;
+                void machine.step();
+              }}
+              onFormatShortcut={formatAssembly}
+              onViewReady={(view) => viewsRef.current.set(id, view)}
+              fontSize={editorFontSize}
+            />
+          )}
         />
       </main>
 
@@ -517,10 +565,15 @@ export default function App() {
           {snap.errors.map((e, i) => (
             <button
               key={i}
-              onClick={() => jumpToLine(viewRef.current, e.line)}
+              onClick={() => {
+                ws.activate(programId);
+                // The editor may have been hidden; wait until it is laid out.
+                requestAnimationFrame(() => jumpToLine(viewsRef.current.get(programId) ?? null, e.line));
+              }}
               className="flex w-full items-center gap-2.5 rounded-md px-2 py-1 text-left font-mono text-xs hover:bg-hover"
             >
               <AlertTriangle size={12} className="shrink-0 text-danger" />
+              {program && ws.docs.length > 1 && <span className="shrink-0 text-muted">{docName(program)}</span>}
               <span className="shrink-0 text-muted">Line {e.line}</span>
               <span className="truncate">{e.message}</span>
             </button>
@@ -550,17 +603,17 @@ export default function App() {
         </span>
       </footer>
 
-      {doc.asking && (
-        <Modal title="Unsaved changes" onClose={() => doc.answer("cancel")}>
+      {ws.asking && (
+        <Modal title="Unsaved changes" onClose={() => ws.answer("cancel")}>
           <p className="mb-5 text-xs leading-relaxed text-muted">
-            Save your changes to <span className="font-medium text-fg">{doc.name}</span> before continuing?
+            Save your changes to <span className="font-medium text-fg">{docName(ws.asking)}</span> before closing it?
           </p>
           <div className="flex items-center gap-2">
-            <Button className="mr-auto text-danger enabled:hover:text-danger" onClick={() => doc.answer("discard")}>
+            <Button className="mr-auto text-danger enabled:hover:text-danger" onClick={() => ws.answer("discard")}>
               Don't save
             </Button>
-            <Button variant="outline" onClick={() => doc.answer("cancel")}>Cancel</Button>
-            <Button variant="primary" data-autofocus onClick={() => doc.answer("save")}>Save</Button>
+            <Button variant="outline" onClick={() => ws.answer("cancel")}>Cancel</Button>
+            <Button variant="primary" data-autofocus onClick={() => ws.answer("save")}>Save</Button>
           </div>
         </Modal>
       )}
@@ -584,7 +637,7 @@ export default function App() {
               speeds={EXECUTION_SPEEDS}
               speedIdx={speedIdx}
               onSpeedIdx={setSpeedIdx}
-              onRun={() => void onRun()}
+              onRun={() => void onRun(programRef.current)}
               onPause={() => dispatchCpuAction("pause")}
               onStep={() => dispatchCpuAction("step")}
               onStepBack={() => dispatchCpuAction("step-back")}

@@ -8,9 +8,28 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+
+use crate::emulator::charset;
+
+/// UTF-8, or the code page DOS-era sources were written in.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Encoding {
+    #[default]
+    #[serde(rename = "utf-8")]
+    Utf8,
+    Cp437,
+}
+
+fn decode(bytes: Vec<u8>) -> (String, Encoding) {
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, Encoding::Utf8),
+        Err(error) => (charset::decode_text(error.as_bytes()), Encoding::Cp437),
+    }
+}
 
 #[derive(Default)]
 pub struct GrantedPaths(Mutex<HashSet<PathBuf>>);
@@ -37,6 +56,7 @@ impl GrantedPaths {
 pub struct SavedFile {
     path: String,
     name: String,
+    encoding: Encoding,
 }
 
 #[derive(Serialize)]
@@ -44,6 +64,7 @@ pub struct OpenedFile {
     path: String,
     name: String,
     content: String,
+    encoding: Encoding,
 }
 
 fn file_name(path: &Path) -> String {
@@ -64,8 +85,17 @@ fn dialog(app: &AppHandle) -> FileDialogBuilder<tauri::Wry> {
         .add_filter("All files", &["*"])
 }
 
-fn write(path: &Path, content: &str) -> Result<(), String> {
-    fs::write(path, content).map_err(|error| format!("Couldn't write {}: {error}", path.display()))
+/// Keeps the file's encoding unless the text now needs UTF-8. Returns the one used.
+fn write(path: &Path, content: &str, encoding: Encoding) -> Result<Encoding, String> {
+    let legacy = match encoding {
+        Encoding::Cp437 => charset::encode_text(content),
+        Encoding::Utf8 => None,
+    };
+    let used = if legacy.is_some() { Encoding::Cp437 } else { Encoding::Utf8 };
+    let bytes = legacy.unwrap_or_else(|| content.as_bytes().to_vec());
+    fs::write(path, bytes)
+        .map_err(|error| format!("Couldn't write {}: {error}", path.display()))?;
+    Ok(used)
 }
 
 // These commands are `async` so the blocking dialogs stay off the main thread.
@@ -79,13 +109,15 @@ pub async fn file_open(
         return Ok(None);
     };
     let path = into_path(picked)?;
-    let content = fs::read_to_string(&path)
+    let bytes = fs::read(&path)
         .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+    let (content, encoding) = decode(bytes);
     granted.grant(&path)?;
     Ok(Some(OpenedFile {
         name: file_name(&path),
         path: path.to_string_lossy().into_owned(),
         content,
+        encoding,
     }))
 }
 
@@ -93,19 +125,21 @@ pub async fn file_open(
 pub async fn file_save(
     path: String,
     content: String,
+    encoding: Encoding,
     granted: State<'_, GrantedPaths>,
-) -> Result<(), String> {
+) -> Result<Encoding, String> {
     let path = PathBuf::from(path);
     if !granted.contains(&path)? {
         return Err("This file wasn't opened through a file dialog.".into());
     }
-    write(&path, &content)
+    write(&path, &content, encoding)
 }
 
 #[tauri::command]
 pub async fn file_save_as(
     suggested_name: String,
     content: String,
+    encoding: Encoding,
     app: AppHandle,
     granted: State<'_, GrantedPaths>,
 ) -> Result<Option<SavedFile>, String> {
@@ -116,10 +150,11 @@ pub async fn file_save_as(
         return Ok(None);
     };
     let path = into_path(picked)?;
-    write(&path, &content)?;
+    let encoding = write(&path, &content, encoding)?;
     granted.grant(&path)?;
     Ok(Some(SavedFile {
         name: file_name(&path),
         path: path.to_string_lossy().into_owned(),
+        encoding,
     }))
 }

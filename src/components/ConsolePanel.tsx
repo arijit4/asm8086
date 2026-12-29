@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Eraser, MousePointerClick } from "lucide-react";
+import { cp437Byte } from "../cp437";
 import type { Machine, Snapshot } from "../emulator/machine";
 
 function esc(s: string): string {
@@ -58,10 +59,17 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (machine.status !== "waiting") return;
-    let code: number | null = null;
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) code = e.key.charCodeAt(0);
-    else if (e.key === "Enter") code = 13;
-    else if (e.key === "Backspace") code = 8;
+    const code = e.key === "Enter" ? 13 : e.key === "Backspace" ? 8 : null;
+    if (code !== null) {
+      e.preventDefault();
+      machine.key(code);
+    }
+  };
+
+  // Printable characters come from `keypress`, which also delivers AltGr and Alt+numpad input.
+  const onKeyPress = (e: React.KeyboardEvent) => {
+    if (machine.status !== "waiting" || e.charCode < 32) return;
+    const code = cp437Byte(String.fromCharCode(e.charCode));
     if (code !== null) {
       e.preventDefault();
       machine.key(code);
@@ -93,6 +101,7 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
         ref={wrapRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onKeyPress={onKeyPress}
         className="crt relative min-h-0 flex-1 cursor-text overflow-auto px-3 py-2 outline-none"
       >
         <div ref={preRef} className="font-mono text-[13px] text-fg" />

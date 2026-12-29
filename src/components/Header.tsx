@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen, ChevronDown, CircleHelp, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
-  Play, Plus, RefreshCw, Save, SaveAll, Settings, Sun,
+  BookOpen, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
+  Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, X,
 } from "lucide-react";
 import packageJson from "../../package.json";
 import type { Example } from "../examples";
@@ -12,12 +12,12 @@ import { Button, IconButton, Kbd, Logo, Modal } from "./ui";
 export type Theme = "dark" | "light" | "system";
 
 interface Props {
-  docName: string;
-  dirty: boolean;
   onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onClose: () => void;
+  onSplit: (direction: "row" | "column") => void;
   examples: Example[];
   onPickExample: (example: Example) => void;
   onAssemble: () => void;
@@ -47,6 +47,9 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Open file", "Ctrl+O"],
   ["Save", "Ctrl+S"],
   ["Save as", "Ctrl+Shift+S"],
+  ["Close tab", "Ctrl+W"],
+  ["Next tab", "Ctrl+Tab"],
+  ["Split right", "Ctrl+\\"],
 ];
 
 function MenuItem({ icon, label, hint, onClick }: { icon?: ReactNode; label: ReactNode; hint?: string; onClick: () => void }) {
@@ -144,6 +147,10 @@ export default function Header(p: Props) {
             <div className="my-1 border-t border-line" />
             <MenuItem icon={<Save size={14} />} label="Save" hint="Ctrl+S" onClick={pick(p.onSave)} />
             <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint="Ctrl+Shift+S" onClick={pick(p.onSaveAs)} />
+            <div className="my-1 border-t border-line" />
+            <MenuItem icon={<Columns2 size={14} />} label="Split right" hint="Ctrl+\\" onClick={pick(() => p.onSplit("row"))} />
+            <MenuItem icon={<Rows2 size={14} />} label="Split down" onClick={pick(() => p.onSplit("column"))} />
+            <MenuItem icon={<X size={14} />} label="Close tab" hint="Ctrl+W" onClick={pick(p.onClose)} />
           </div>,
           "left-0 w-56"
         )}
@@ -167,11 +174,6 @@ export default function Header(p: Props) {
           </div>,
           "left-0 w-72"
         )}
-
-        <div className="topbar-docname pointer-events-none absolute left-1/2 flex max-w-[20%] -translate-x-1/2 items-center gap-2 text-xs text-muted">
-          <span className="truncate">{p.docName}</span>
-          {p.dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" title="Unsaved changes" />}
-        </div>
 
         <div className="ml-auto flex items-center gap-1">
           <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window">

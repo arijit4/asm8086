@@ -90,7 +90,21 @@ fn emu_memory_read(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Reopens every window where, and at the size, the user last left it. It has
+    // to be registered here: `setup` runs after the main window already exists.
+    #[cfg(desktop)]
+    let builder = {
+        use tauri_plugin_window_state::StateFlags;
+        builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .build(),
+        )
+    };
+
+    builder
         .manage(EmulatorState::default())
         .manage(files::GrantedPaths::default())
         .invoke_handler(tauri::generate_handler![

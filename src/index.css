@@ -108,9 +108,9 @@ input[type="checkbox"] {
 
 /* ---------- console ---------- */
 .crt-line {
-  min-height: 1.4em;
+  min-height: 1.25em;
   white-space: pre;
-  line-height: 1.4;
+  line-height: 1.25; /* keeps box-drawing characters joined */
 }
 .crt-line.sys {
   color: var(--app-muted);
@@ -324,12 +324,6 @@ input[type="range"].slider::-moz-range-thumb {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-}
-
-@container app-topbar (max-width: 740px) {
-  .topbar-docname {
-    display: none !important;
-  }
 }
 
 @container app-topbar (max-width: 620px) {

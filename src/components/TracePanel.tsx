@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
+import { cp437Char } from "../cp437";
 import type { Machine, TraceEntry } from "../emulator/machine";
 import { highlightAssemblyLine } from "../editor/asm8086";
 import { hex } from "../utils";
@@ -68,6 +69,7 @@ function asciiByte(value: number): { text: string; printable: boolean } {
       printable: true,
     };
   }
+  if (value >= 128 && value < 255) return { text: `'${cp437Char(value)}'`, printable: true };
   const control = ASCII_CONTROLS[value];
   return { text: control ?? `0x${hex(value, 2)}`, printable: false };
 }

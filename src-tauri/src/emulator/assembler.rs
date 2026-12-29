@@ -1,6 +1,7 @@
 //! A small, dependency-free Rust port of the MASM-style assembler used by the
 //! emulator frontend.
 
+use super::charset;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -156,6 +157,10 @@ const BRANCHES: &[&str] = &[
 
 type Result<T> = std::result::Result<T, String>;
 
+fn unsupported(ch: char) -> String {
+    format!("'{ch}' is not in the DOS character set (code page 437)")
+}
+
 fn strip_comment(line: &str) -> &str {
     let mut quote = None;
     let chars: Vec<char> = line.chars().collect();
@@ -226,7 +231,7 @@ pub fn parse_literal(token: &str) -> Option<i64> {
             let mut chars = unescaped.chars();
             let ch = chars.next()?;
             return if chars.next().is_none() {
-                Some(ch as i64)
+                charset::encode(ch).map(i64::from)
             } else {
                 None
             };
@@ -324,7 +329,9 @@ fn eval_expr(src: &str, ctx: &ExprCtx, line: usize) -> Result<i64> {
                     if chars.next().is_some() {
                         return Err(self.error(format!("'{}' is not a single character", body)));
                     }
-                    Ok(ch as i64)
+                    charset::encode(ch)
+                        .map(i64::from)
+                        .ok_or_else(|| self.error(unsupported(ch)))
                 }
                 Some(c) if c.is_ascii_alphanumeric() || "_.$@?".contains(c) => {
                     let start = self.pos;
@@ -708,7 +715,11 @@ fn parse_data_values(
         }
         if let Some((body, _)) = quoted_body(p) {
             let text = body.replace("''", "'").replace("\"\"", "\"");
-            data.extend(text.encode_utf16().map(|x| x as u8));
+            for ch in text.chars() {
+                let byte = charset::encode(ch)
+                    .ok_or_else(|| format!("line {line}: {}", unsupported(ch)))?;
+                data.push(byte);
+            }
             while unit > 1 && data.len() % unit != 0 {
                 data.push(0);
             }

@@ -1,62 +1,113 @@
-## asm8086
+# asm8086
 
-![Download Counter](https://img.shields.io/github/downloads/arijit4/asm8086/total?logo=github&style=for-the-badge&color=blue)
-![Build Passes](https://img.shields.io/badge/build-passing-brightgreen?logo=github&style=for-the-badge)
+[![Downloads](https://img.shields.io/github/downloads/arijit4/asm8086/total?logo=github&style=for-the-badge&color=blue)](https://github.com/arijit4/asm8086/releases)
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
--------
+A modern, open-source alternative to **emu8086**: write, run and debug Intel 8086 assembly in one desktop app.
 
-This project is being developed as an alternative to the __*emu8086*__
-which have been discontinued long long time ago. The goal of this project
-is to provide a modern and user-friendly environment for developing and testing
-assembly language programs for the Intel 8086 microprocessor.
-![img.png](img.png)
-> [!WARNING]
-> This project is still in early stages of development.
-> Some features may not work as expected and some features may be missing.
-> Please report any issues you encounter or feature request you have
-> [here](https://github.com/arijit4/asm8086/issues/new).
+![asm8086 with two files open side by side](img.png)
 
-Features supported out-of-the-box:
+**[Download the latest release](https://github.com/arijit4/asm8086/releases/latest)** for Windows, as an installer or a portable exe.
 
-| Feature                                        | asm8086 | emu8086 |
-|------------------------------------------------|---------|---------|
-| Integrated memory and CPU visualization        | ✅      | ✅      |
-| Complex assembly code simulation               | ✅      | ✅      |
-| Variable emulation speed                       | ✅      | ⚠️      |
-| Working with local files                       | ✅      | ✅      |
-| Run without saving to disk                     | ✅      | ❌      |
-| `STEP FORWORD`, `STEP BACK`, `PAUSE`, `RESUME` | ✅      | ✅      |
-| Syntax highlighting                            | ✅      | ⚠️      |
-| VIM keybindings                                | ✅      | ❌      |
-| Dark theme                                     | ✅      | ❌      |
-| Built-in examples to learn from                | ✅      | ✅      |
-| Code autoformatting `Ctrl + Alt + L`           | ✅      | ❌      |
-| Meaningful error messages                      | ✅      | ❌      |
-| Code auto-completion                           | ✅      | ❌      |
-| Trace registers and flags                      | ✅      | ❌      |
+> [!NOTE]
+> asm8086 is still young. If something is missing or wrong, please [open an issue](https://github.com/arijit4/asm8086/issues/new).
 
-## Emulator backend
+## Features
 
-The emulator core is implemented in Rust under `src-tauri/src/emulator/`: assembly and operand parsing, CPU execution, and machine state are separate modules. The React UI communicates with the core through Tauri commands; `src/editor/asm8086.ts` contains only editor highlighting and completion metadata.
+**Editor**
+- Several files in tabs, with split views: drag a tab to any edge of the editor
+- Syntax highlighting, code completion, autoformatting and optional Vim keybindings
+- Open and save local files, including DOS (code page 437) text
+- Built-in examples, plus light, dark and system themes
 
-## Building
+**Running and debugging**
+- Run without saving, at speeds from 1 instruction per second to full speed
+- Pause, step forward and step back
+- CPU window with registers and flags; click any value to see it in other bases and as a character
+- Console with keyboard input and the full DOS character set
+- Memory viewer and an instruction trace with your choice of columns
 
-Run `npm run tauri:build` to build the app and then remove Rust build caches. The generated installers in `src-tauri/target/release/bundle/` are preserved.
+**Tools**
+- ASCII chart (code page 437)
+- Calculator that mixes decimal, hex, octal, binary and characters
 
-## Releasing updates
+**App**
+- Remembers where you put each window
+- Auto-update, which you can turn off in Settings (from version 2.2.0)
 
-Installed copies update themselves from the latest GitHub release. Updates must be signed, so set up a key once:
+## asm8086 compared with emu8086
+
+| Feature                                      | asm8086 | emu8086 |
+|----------------------------------------------|:-------:|:-------:|
+| Free and open source                         |   ✅    |   ❌    |
+| Actively developed, with auto-update         |   ✅    |   ❌    |
+| Tabs and split views                         |   ✅    |   ❌    |
+| Code completion and autoformatting           |   ✅    |   ❌    |
+| Vim keybindings                              |   ✅    |   ❌    |
+| Dark theme                                   |   ✅    |   ❌    |
+| Instruction trace table                      |   ✅    |   ❌    |
+| Run without saving                           |   ✅    |   ❌    |
+| Syntax highlighting                          |   ✅    |   ✅    |
+| Step forward and back                        |   ✅    |   ✅    |
+| Registers, flags and memory viewers          |   ✅    |   ✅    |
+| ASCII chart and calculator                   |   ✅    |   ✅    |
+| Built-in examples                            |   ✅    |   ✅    |
+| Macros                                       |   ❌    |   ✅    |
+| Builds `.com` / `.exe` files                 |   ❌    |   ✅    |
+| Virtual devices and `IN` / `OUT` ports       |   ❌    |   ✅    |
+| Disassembly, stack and ALU views             |   ❌    |   ✅    |
+
+## What the emulator supports
+
+- **Source:** `.MODEL`, `.STACK`, `.DATA`, `.CODE`, `PROC`, `DB`, `DW`, `DD`, `DUP`, `EQU` and `ORG` (in `.DATA` only)
+- **DOS `INT 21h`:** `AH` = 01, 02, 06, 08, 09, 0A, 0B, 0C, 25, 2A, 2C, 30, 35, 4C
+- **BIOS video `INT 10h`:** `AH` = 00, 02, 03, 06, 07, 0A, 0E (scrolling only clears the screen)
+- **BIOS keyboard `INT 16h`:** `AH` = 00, 01
+- `INT 20h` ends the program and `INT 3` reports a breakpoint
+
+## Keyboard shortcuts
+
+| Action                 | Shortcut             |
+|------------------------|----------------------|
+| Run                    | `Ctrl + Enter`       |
+| Step one instruction   | `F10`                |
+| Format source          | `Ctrl + Alt + L`     |
+| Find                   | `Ctrl + F`           |
+| New / open             | `Ctrl + N` / `O`     |
+| Save / save as         | `Ctrl + S` / `Ctrl + Shift + S` |
+| Close tab / next tab   | `Ctrl + W` / `Ctrl + Tab` |
+| Split right            | `Ctrl + \`           |
+
+## Development
+
+The interface is React and TypeScript in `src/`; the assembler and CPU are Rust in `src-tauri/src/emulator/`, joined by [Tauri](https://tauri.app). You need Node.js, Rust 1.90 or newer and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npx tauri dev        # run the app
+npm test             # emulator tests
+npm run tauri:build  # build installers, then clear Rust build caches
+```
+
+Installers are written to `src-tauri/target/release/bundle/`.
+
+## Releasing
+
+Updates must be signed. Set up a key once:
 
 1. Run `npx tauri signer generate -w "$HOME/.tauri/asm8086.key"` and choose a password.
 2. Paste the contents of `asm8086.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
 
-Keep the private key and its password backed up and out of the repository. Without them, installed copies can't be updated.
+Keep the private key and password backed up and out of the repository. Without them, installed copies can't be updated.
 
-For each release, raise `version` in `package.json`, then run this and type your key password:
+For each release:
 
-```powershell
-.\scripts\release.ps1
-```
+1. Raise `version` in `package.json`.
+2. Run `.\scripts\release.ps1` and enter the key password.
+3. Create a GitHub release tagged `v<version>` and attach the `-setup.exe`, the `.msi` and `latest.json` from `src-tauri/target/release/bundle/`.
 
-Create the GitHub release with the tag `v<version>` and attach the `-setup.exe`, the `.msi` and `latest.json` from `src-tauri/target/release/bundle/`. The portable exe does not update itself; it links to the release page.
+The portable exe can't update itself; it links to the release page.
+
+## License
+
+[MIT](LICENSE)

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Columns2, Plus, Rows2, X } from "lucide-react";
 import { computeLayout, type Divider, type Rect } from "../layout";
 import { docName, isDirty, MAX_PANES, type DropZone, type Workspace } from "../useWorkspace";
@@ -52,6 +52,15 @@ export default function EditorArea({
   const boxRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<number[]>([]);
   const layout = computeLayout(ws.layout);
+  // An editor is built the first time its tab is shown, so opening a big folder
+  // stays quick; after that it stays, keeping its undo history.
+  const shown = useRef(new Set<number>());
+  for (const pane of ws.panes) shown.current.add(pane.active);
+  useEffect(() => {
+    boxRef.current
+      ?.querySelectorAll('[role="tab"][aria-selected="true"]')
+      .forEach((tab) => tab.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }, [ws.activeId]);
   /** The tab being dragged, and what it is over. */
   const [dragged, setDragged] = useState<number | null>(null);
   const [target, setTarget] = useState<{ pane: number; zone: DropZone } | null>(null);
@@ -120,6 +129,7 @@ export default function EditorArea({
           >
             <div
               role="tablist"
+              onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaY)}
               className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
               onDragOver={allowDrop}
               onDrop={(event) => drop(event, index, null)}
@@ -228,7 +238,7 @@ export default function EditorArea({
 
       {ws.docs.map((doc) => {
         const index = ws.panes.findIndex((pane) => pane.tabs.includes(doc.id));
-        if (index < 0) return null;
+        if (index < 0 || !shown.current.has(doc.id)) return null;
         return (
           <div
             key={doc.id}

@@ -105,18 +105,23 @@ END MAIN
     id: "ex2",
     title: "Hello, World Loop",
     tag: "AH=09 infinite loop (press Pause)",
-    code: `.model small
-.stack 100h
-.data
-msg db 0ah,0dh, "Hello, World $"
-.code
-main proc
-start:
- mov ah,9   ; print function is 9.
- lea dx,msg ; load offset of msg into dx.
- int 21h    ; do it!
- jmp start
-`,
+    code:
+    `.MODEL SMALL
+.STACK 100H
+.DATA
+MSG DB 0AH, 0DH, "HELLO, WORLD$"
+.CODE
+MAIN PROC
+    MOV AX, @DATA
+    MOV DS, AX
+
+START:
+    MOV AH, 9   ; PRINT FUNCTION IS 9.
+    LEA DX, MSG ; LOAD OFFSET OF MSG INTO DX.
+    INT 21H     ; DO IT!
+    JMP START
+`
+,
   },
   {
     id: "ex3",
@@ -171,7 +176,7 @@ MAIN PROC
     ;GO TO A NEW LINE
 
     MOV AH,2  ;DISPLAY CHARACTER FUNCTION
-    MOV DL,0DH;CARRIAGE RETURN
+    MOV DL,0DH;CARRIAGE RETURN, [NO LINE FEED!!]
     INT 21H   ;EXECUTE LINE FEED
     ;DISPLAY CHARACTER
     MOV DL,BL ; RETRIEVE CHARACTER

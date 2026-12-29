@@ -135,6 +135,29 @@ export async function openDocument(): Promise<OpenedDoc | null> {
   }
 }
 
+export interface OpenedFolder {
+  name: string;
+  docs: OpenedDoc[];
+  /** names of files that couldn't be read */
+  failed: string[];
+}
+
+/** Every `.asm` file in a folder the user picks; desktop only. `null` when cancelled. */
+export async function openFolder(): Promise<OpenedFolder | null> {
+  const folder = await invoke<{
+    name: string;
+    files: Array<{ path: string; name: string; content: string; encoding: DocFile["encoding"] }>;
+    failed: string[];
+  } | null>("folder_open");
+  return (
+    folder && {
+      name: folder.name,
+      failed: folder.failed,
+      docs: folder.files.map((f) => toDoc({ name: f.name, path: f.path, encoding: f.encoding }, f.content)),
+    }
+  );
+}
+
 /** Resolves to `null` when the user cancels. */
 export async function saveDocumentAs(
   suggestedName: string,

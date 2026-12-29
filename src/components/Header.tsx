@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
+  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderInput, FolderOpen, Hammer, Minus, Monitor, Moon,
   Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, Table2, Wrench, X,
 } from "lucide-react";
 import packageJson from "../../package.json";
@@ -14,6 +14,7 @@ export type Theme = "dark" | "light" | "system";
 interface Props {
   onNew: () => void;
   onOpen: () => void;
+  onOpenFolder: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onClose: () => void;
@@ -49,6 +50,9 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Format source", "Ctrl+Alt+L"],
   ["Find", "Ctrl+F"],
   ["Open file", "Ctrl+O"],
+  ["Open folder", "Ctrl+Shift+O"],
+  ["Accept suggestion", "Tab"],
+  ["Toggle Vim mode", "Ctrl+Alt+V"],
   ["Save", "Ctrl+S"],
   ["Save as", "Ctrl+Shift+S"],
   ["Close tab", "Ctrl+W"],
@@ -148,6 +152,7 @@ export default function Header(p: Props) {
           <div role="menu">
             <MenuItem icon={<FilePlus2 size={14} />} label="New" hint={isTauri() ? "Ctrl+N" : undefined} onClick={pick(p.onNew)} />
             <MenuItem icon={<FolderOpen size={14} />} label="Open…" hint="Ctrl+O" onClick={pick(p.onOpen)} />
+            {isTauri() && <MenuItem icon={<FolderInput size={14} />} label="Open folder…" hint="Ctrl+Shift+O" onClick={pick(p.onOpenFolder)} />}
             <div className="my-1 border-t border-line" />
             <MenuItem icon={<Save size={14} />} label="Save" hint="Ctrl+S" onClick={pick(p.onSave)} />
             <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint="Ctrl+Shift+S" onClick={pick(p.onSaveAs)} />

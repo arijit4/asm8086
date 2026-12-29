@@ -125,6 +125,7 @@ pub fn run() {
             emu_set_speed,
             emu_memory_read,
             files::file_open,
+            files::folder_open,
             files::file_save,
             files::file_save_as
         ])

@@ -2,7 +2,7 @@ import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/
 import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import type { Extension } from "@codemirror/state";
 
-const MNEMONICS = new Set([
+export const MNEMONICS = new Set([
   "MOV", "XCHG", "LEA", "LDS", "LES", "XLAT", "PUSH", "POP", "PUSHF", "POPF", "LAHF", "SAHF",
   "ADD", "ADC", "SUB", "SBB", "INC", "DEC", "NEG", "NOT", "CMP", "TEST",
   "AND", "OR", "XOR", "MUL", "IMUL", "DIV", "IDIV", "CBW", "CWD",
@@ -16,15 +16,15 @@ const MNEMONICS = new Set([
   "REP", "REPE", "REPZ", "REPNE", "REPNZ",
   "AAA", "AAS", "AAM", "AAD", "DAA", "DAS", "IN", "OUT",
 ]);
-const REGS = new Set(["AX", "CX", "DX", "BX", "SP", "BP", "SI", "DI", "AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH", "ES", "CS", "SS", "DS"]);
+export const REGS = new Set(["AX", "CX", "DX", "BX", "SP", "BP", "SI", "DI", "AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH", "ES", "CS", "SS", "DS"]);
 
-const DIRECTIVES = new Set([
+export const DIRECTIVES = new Set([
   "DB", "DW", "DD", "DQ", "DT", "PROC", "ENDP", "END", "ENDS", "EQU", "DUP",
   "ORG", "SEG", "ASSUME", "LABEL", "MACRO", "ENDM", "EVEN", "ALIGN",
   "INCLUDE", "PUBLIC", "EXTRN", "GROUP", "SEGMENT", "LOCAL",
 ]);
 
-const TYPE_OPS = new Set(["BYTE", "WORD", "DWORD", "PTR", "OFFSET", "NEAR", "FAR", "SHORT", "TYPE", "LENGTH", "SIZE"]);
+export const TYPE_OPS = new Set(["BYTE", "WORD", "DWORD", "PTR", "OFFSET", "NEAR", "FAR", "SHORT", "TYPE", "LENGTH", "SIZE"]);
 
 interface AsmState {
   labeled: boolean;
@@ -32,11 +32,7 @@ interface AsmState {
 
 const BLOCK_OPENERS = new Set(["PROC", "SEGMENT", "MACRO"]);
 const BLOCK_CLOSERS = new Set(["ENDP", "ENDS", "ENDM"]);
-const SECTION_DIRECTIVES = new Set([".DATA", ".CODE", ".CONST", ".STACK"]);
-
-export const ASM_COMPLETION_WORDS = [
-  ...new Set([...MNEMONICS, ...REGS, ...DIRECTIVES, ...TYPE_OPS, ...SECTION_DIRECTIVES]),
-];
+export const SECTION_DIRECTIVES = new Set([".DATA", ".CODE", ".CONST", ".STACK"]);
 
 function splitComment(line: string): [string, string] {
   let quote: "'" | '"' | null = null;

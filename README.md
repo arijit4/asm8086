@@ -16,7 +16,8 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 **Editor**
 - Several files in tabs, with split views: drag a tab to any edge of the editor
-- Syntax highlighting, code completion, autoformatting and optional Vim keybindings
+- Syntax highlighting, context-aware code completion, autoformatting and optional Vim keybindings
+- Open a whole folder of `.asm` files at once
 - Open and save local files, including DOS (code page 437) text
 - Built-in examples, plus light, dark and system themes
 
@@ -73,6 +74,9 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 | Step one instruction   | `F10`                |
 | Format source          | `Ctrl + Alt + L`     |
 | Find                   | `Ctrl + F`           |
+| Accept a suggestion    | `Tab`                |
+| Toggle Vim mode        | `Ctrl + Alt + V`     |
+| Open folder            | `Ctrl + Shift + O`   |
 | New / open             | `Ctrl + N` / `O`     |
 | Save / save as         | `Ctrl + S` / `Ctrl + Shift + S` |
 | Close tab / next tab   | `Ctrl + W` / `Ctrl + Tab` |

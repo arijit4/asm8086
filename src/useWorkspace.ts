@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { openDocument, saveDocument, saveDocumentAs, type DocFile } from "./files";
+import { openDocument, openFolder as pickFolder, saveDocument, saveDocumentAs, type DocFile } from "./files";
 import { removePane, resizeSplit, splitPane, type LayoutNode, type SplitDirection } from "./layout";
 
 export type Choice = "save" | "discard" | "cancel";
@@ -124,6 +124,32 @@ export function useWorkspace({
     } catch (error) {
       console.error("Unable to open the file.", error);
       notify(`Couldn't open the file. ${String(error)}`, true);
+    } finally {
+      busyRef.current = false;
+    }
+  };
+
+  const openFolder = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const folder = await pickFolder();
+      if (!folder) return;
+      let first: number | undefined;
+      for (const { content, file } of folder.docs) {
+        const existing = ref.current.docs.find((doc) => doc.file?.path === file.path);
+        if (existing) activate(existing.id);
+        else addDoc(content, { file });
+        first ??= activeId();
+      }
+      if (first !== undefined) activate(first);
+
+      const count = folder.docs.length;
+      if (folder.failed.length) notify(`Couldn't read ${folder.failed.join(", ")}`, true);
+      else notify(count ? `Opened ${count} file${count === 1 ? "" : "s"} from ${folder.name}` : `No .asm files in ${folder.name}`);
+    } catch (error) {
+      console.error("Unable to open the folder.", error);
+      notify(`Couldn't open the folder. ${String(error)}`, true);
     } finally {
       busyRef.current = false;
     }
@@ -338,6 +364,7 @@ export function useWorkspace({
     focusPane,
     newFile,
     openFile,
+    openFolder,
     openExample,
     edit,
     save: (id = activeId()) => write(id, false),

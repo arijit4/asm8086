@@ -9,10 +9,11 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { Decoration, EditorView, keymap, type DecorationSet } from "@codemirror/view";
-import { autocompletion, completionKeymap, type CompletionSource } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, completionKeymap, type CompletionSource } from "@codemirror/autocomplete";
 import { search } from "@codemirror/search";
 import { Vim, vim } from "@replit/codemirror-vim";
-import { ASM_COMPLETION_WORDS, asmLanguage } from "../editor/asm8086";
+import { asmLanguage } from "../editor/asm8086";
+import { suggest } from "../editor/completion";
 
 /* current-executing-line decoration */
 const setExecLine = StateEffect.define<number | null>();
@@ -75,6 +76,11 @@ interface Props {
   fontSize: number;
 }
 
+/* Enter is always a new line: only Tab (or a click) takes a suggestion. */
+const suggestionKeys = completionKeymap.filter((binding) => binding.key !== "Enter");
+
+const completions = (source: CompletionSource) => autocompletion({ override: [source], defaultKeymap: false });
+
 /* `:w` in Vim mode saves through the app's normal save flow. */
 Vim.defineEx("write", "w", () => {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
@@ -107,23 +113,10 @@ export default function CodeEditor({
 
   const completionSource = useMemo<CompletionSource>(
     () => (context) => {
-      const word = context.matchBefore(/[A-Za-z_.$?][\w.$@?]*/);
-      if (!word && !context.explicit) return null;
-
-      const labels = new Set<string>();
-      for (const line of context.state.doc.iterLines()) {
-        const label = line.match(/^\s*([A-Za-z_.$?][\w.$@?]*):/);
-        if (label) labels.add(label[1]);
-      }
-
-      return {
-        from: word?.from ?? context.pos,
-        options: [
-          ...ASM_COMPLETION_WORDS.map((label) => ({ label, type: "keyword" })),
-          ...[...labels].map((label) => ({ label, type: "variable" })),
-        ],
-        validFor: /[A-Za-z_.$?][\w.$@?]*/,
-      };
+      const line = context.state.doc.lineAt(context.pos);
+      const found = suggest(line.text.slice(0, context.pos - line.from), context.state.doc.iterLines(), context.explicit);
+      // Already filtered to what starts with the typed word, so no fuzzy matching.
+      return found && { from: context.pos - found.length, options: found.options, filter: false };
     },
     []
   );
@@ -133,7 +126,7 @@ export default function CodeEditor({
       vimCompartment.of(initialVim.current ? vim({ status: true }) : []),
       completionCompartment.of(
         initialCompletion.current
-          ? autocompletion({ override: [completionSource] })
+          ? completions(completionSource)
           : []
       ),
       search({ top: false }),
@@ -180,7 +173,7 @@ export default function CodeEditor({
           },
         ])
       ),
-      keymap.of(completionKeymap),
+      Prec.highest(keymap.of([...suggestionKeys, { key: "Tab", run: acceptCompletion }])),
       EditorView.lineWrapping,
     ],
     [completionCompartment, completionSource, vimCompartment]
@@ -198,7 +191,7 @@ export default function CodeEditor({
     if (!view) return;
     view.dispatch({
       effects: completionCompartment.reconfigure(
-        completionEnabled ? autocompletion({ override: [completionSource] }) : []
+        completionEnabled ? completions(completionSource) : []
       ),
     });
   }, [completionEnabled, completionCompartment, completionSource]);

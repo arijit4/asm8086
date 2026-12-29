@@ -98,6 +98,44 @@ fn write(path: &Path, content: &str, encoding: Encoding) -> Result<Encoding, Str
     Ok(used)
 }
 
+#[derive(Serialize)]
+pub struct OpenedFolder {
+    name: String,
+    files: Vec<OpenedFile>,
+    /// names of `.asm` files that couldn't be read
+    failed: Vec<String>,
+}
+
+/// The `.asm` files directly inside `folder`, by name.
+fn assembly_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = fs::read_dir(folder)
+        .map_err(|error| format!("Couldn't read {}: {error}", folder.display()))?;
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("asm"))
+        })
+        .collect();
+    paths.sort_by_key(|path| file_name(path).to_lowercase());
+    Ok(paths)
+}
+
+fn read(path: &Path, granted: &GrantedPaths) -> Result<OpenedFile, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+    let (content, encoding) = decode(bytes);
+    granted.grant(path)?;
+    Ok(OpenedFile {
+        name: file_name(path),
+        path: path.to_string_lossy().into_owned(),
+        content,
+        encoding,
+    })
+}
+
 // These commands are `async` so the blocking dialogs stay off the main thread.
 
 #[tauri::command]
@@ -108,16 +146,38 @@ pub async fn file_open(
     let Some(picked) = dialog(&app).blocking_pick_file() else {
         return Ok(None);
     };
-    let path = into_path(picked)?;
-    let bytes = fs::read(&path)
-        .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
-    let (content, encoding) = decode(bytes);
-    granted.grant(&path)?;
-    Ok(Some(OpenedFile {
-        name: file_name(&path),
-        path: path.to_string_lossy().into_owned(),
-        content,
-        encoding,
+    read(&into_path(picked)?, &granted).map(Some)
+}
+
+#[tauri::command]
+pub async fn folder_open(
+    app: AppHandle,
+    granted: State<'_, GrantedPaths>,
+) -> Result<Option<OpenedFolder>, String> {
+    #[cfg(desktop)]
+    let picked = app.dialog().file().blocking_pick_folder();
+    #[cfg(mobile)]
+    let picked: Option<FilePath> = {
+        let _ = &app;
+        return Err("Opening a folder isn't supported on this device.".into());
+    };
+
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let folder = into_path(picked)?;
+    let mut files = Vec::new();
+    let mut failed = Vec::new();
+    for path in assembly_files(&folder)? {
+        match read(&path, &granted) {
+            Ok(file) => files.push(file),
+            Err(_) => failed.push(file_name(&path)),
+        }
+    }
+    Ok(Some(OpenedFolder {
+        name: file_name(&folder),
+        files,
+        failed,
     }))
 }
 
@@ -157,4 +217,25 @@ pub async fn file_save_as(
         path: path.to_string_lossy().into_owned(),
         encoding,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_lists_only_its_own_asm_files_by_name() {
+        let folder = std::env::temp_dir().join(format!("asm8086-folder-{}", std::process::id()));
+        fs::create_dir_all(folder.join("nested.asm")).unwrap();
+        for name in ["b.asm", "A.ASM", "notes.txt", "c.inc"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        let names: Vec<String> = assembly_files(&folder).unwrap().iter().map(|p| file_name(p)).collect();
+        for name in ["b.asm", "A.ASM", "notes.txt", "c.inc"] {
+            fs::remove_file(folder.join(name)).unwrap();
+        }
+        fs::remove_dir(folder.join("nested.asm")).unwrap();
+        fs::remove_dir(&folder).unwrap();
+        assert_eq!(names, ["A.ASM", "b.asm"]);
+    }
 }

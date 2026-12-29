@@ -369,12 +369,27 @@ export default function App() {
   }, [ws.activeId, programOpen]);
 
   useEffect(() => {
+    // Captured, so the editor and Vim mode never see it. AltGr also reports
+    // Ctrl+Alt, and on some keyboards it types a character.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.code !== "KeyV") return;
+      if (event.getModifierState("AltGraph")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) setVimOn((on) => !on);
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       const actions = wsRef.current;
       let action: (() => unknown) | null = null;
       if (key === "s") action = () => (event.shiftKey ? actions.saveAs() : actions.save());
+      else if (key === "o" && event.shiftKey) action = isTauri() ? actions.openFolder : null;
       else if (key === "tab") action = () => actions.cycle(event.shiftKey ? -1 : 1);
       // defaultPrevented: Vim mode has already claimed the key.
       else if (!event.defaultPrevented && !event.shiftKey) {
@@ -526,6 +541,7 @@ export default function App() {
       <Header
         onNew={ws.newFile}
         onOpen={() => void ws.openFile()}
+        onOpenFolder={() => void ws.openFolder()}
         onSave={() => void ws.save()}
         onSaveAs={() => void ws.saveAs()}
         onClose={() => void ws.close()}

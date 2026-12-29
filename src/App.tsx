@@ -18,7 +18,7 @@ import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, EXECUTION_SPEEDS, hex, fmtCount, TOOL_WINDOW_SIZE, type ToolName } from "./utils";
+import { cn, EXECUTION_SPEEDS, hex, fmtCount, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 
 const THEME_KEY = "emu8086.theme";
@@ -105,6 +105,7 @@ export default function App() {
         ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
         : `/?toolWindow=${name}&theme=${resolvedTheme}`,
       title: name,
+      backgroundColor: WINDOW_BACKGROUND[resolvedTheme],
       width,
       height,
       minWidth: width,
@@ -138,7 +139,7 @@ export default function App() {
     }
 
     popup.document.open();
-    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${name}</title></head><body style="margin:0"></body></html>`);
+    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${name}</title></head><body style="margin:0;background:${WINDOW_BACKGROUND[resolvedTheme]}"></body></html>`);
     popup.document.close();
     document.querySelectorAll('style, link[rel="stylesheet"]').forEach((style) => {
       popup.document.head.appendChild(style.cloneNode(true));

@@ -13,4 +13,5 @@ createRoot(document.getElementById("root")!).render(
     {toolName ? <ToolWindow name={toolName} /> : <App />}
   </StrictMode>
 );
-dismissSplash();
+// Tool windows dismiss theirs once they have data to show.
+if (!toolName) dismissSplash();

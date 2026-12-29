@@ -27,6 +27,9 @@ export function groupBin(v: number, w = 16): string {
   return b.replace(/(\d{4})(?=\d)/g, "$1 ");
 }
 
+/** Painted by a new window before its page does; matches --app-bg in index.css. */
+export const WINDOW_BACKGROUND = { dark: "#0c0d0f", light: "#ffffff" } as const;
+
 export type ToolName = "CPU" | "Console" | "Memory" | "Trace";
 
 export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number; minHeight: number }> = {

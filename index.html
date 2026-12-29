@@ -75,12 +75,11 @@
       <div class="bar"></div>
     </div>
     <script>
-      // Tool windows load this page too, but get no splash.
+      // Match the theme before the first paint; tool windows pass theirs in the URL.
       (function () {
-        var theme = localStorage.getItem("emu8086.theme");
+        var theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("emu8086.theme");
         if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
-        if (new URLSearchParams(location.search).has("toolWindow")) document.getElementById("splash").remove();
       })();
     </script>
     <div id="root"></div>

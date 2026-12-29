@@ -8,7 +8,8 @@ import CpuPanel from "./components/CpuPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import MemoryPanel from "./components/MemoryPanel";
 import TracePanel from "./components/TracePanel";
-import { EXECUTION_SPEEDS, TOOL_WINDOW_SIZE } from "./utils";
+import { dismissSplash } from "./splash";
+import { EXECUTION_SPEEDS, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND } from "./utils";
 
 export type ToolWindowName = "CPU" | "Console" | "Memory" | "Trace";
 type LaunchableTool = Exclude<ToolWindowName, "CPU">;
@@ -56,6 +57,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
         const child = new WebviewWindow(label, {
           url: `/?toolWindow=${tool}&theme=${theme}`,
           title: tool,
+          backgroundColor: WINDOW_BACKGROUND[theme],
           width,
           height,
           minWidth: width,
@@ -114,6 +116,10 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       void emitTo("main", "tool-machine-update", machine.snapshot())
         .catch((error: unknown) => console.error("Unable to synchronize the tool window state.", error));
     });
+  }, [machine]);
+
+  useEffect(() => {
+    void machine.refresh().finally(() => dismissSplash(500));
   }, [machine]);
 
   useEffect(() => {

@@ -8,16 +8,10 @@ import CpuPanel from "./components/CpuPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import MemoryPanel from "./components/MemoryPanel";
 import TracePanel from "./components/TracePanel";
-import { EXECUTION_SPEEDS } from "./utils";
+import { EXECUTION_SPEEDS, TOOL_WINDOW_SIZE } from "./utils";
 
 export type ToolWindowName = "CPU" | "Console" | "Memory" | "Trace";
 type LaunchableTool = Exclude<ToolWindowName, "CPU">;
-
-const LAUNCHABLE_TOOL_SIZE: Record<LaunchableTool, { width: number; height: number }> = {
-  Console: { width: 640, height: 500 },
-  Memory: { width: 720, height: 250 },
-  Trace: { width: 1000, height: 520 },
-};
 
 export default function ToolWindow({ name }: { name: ToolWindowName }) {
   const machineRef = useRef<Machine | null>(null);
@@ -57,7 +51,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       if (existing) {
         await existing.setFocus();
       } else {
-        const { width, height } = LAUNCHABLE_TOOL_SIZE[tool];
+        const { width, height, minHeight } = TOOL_WINDOW_SIZE[tool];
         const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
         const child = new WebviewWindow(label, {
           url: `/?toolWindow=${tool}&theme=${theme}`,
@@ -65,7 +59,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
           width,
           height,
           minWidth: width,
-          minHeight: height,
+          minHeight,
           resizable: true,
         });
         void child.once("tauri://error", (event) => {
@@ -76,8 +70,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       await refreshOpenTools();
     } catch (error) {
       console.error(`Unable to open the ${tool} window.`, error);
-      window.alert(`Unable to open the ${tool} window.`);
-    } finally {
+          } finally {
       setOpeningTool(null);
     }
   };
@@ -142,7 +135,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   }, []);
 
   return (
-    <main className="tool-window-wrap flex h-full w-full flex-col">
+    <main className="tool-window-wrap flex h-full w-full flex-col bg-bg text-fg">
       {name === "CPU" ? (
         <CpuPanel
           snap={snap}

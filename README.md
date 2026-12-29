@@ -31,7 +31,7 @@ Features supported out-of-the-box:
 | VIM keybindings                                | ✅      | ❌      |
 | Dark theme                                     | ✅      | ❌      |
 | Built-in examples to learn from                | ✅      | ✅      |
-| Code autoformatting `Ctrl + Alt + f`           | ✅      | ❌      |
+| Code autoformatting `Ctrl + Alt + L`           | ✅      | ❌      |
 | Meaningful error messages                      | ✅      | ❌      |
 | Code auto-completion                           | ✅      | ❌      |
 | Trace registers and flags                      | ✅      | ❌      |

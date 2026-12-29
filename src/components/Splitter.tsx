@@ -82,8 +82,8 @@ export default function Splitter({ dir, onDrag, onStart, onReset, className }: P
       {/* hit area is 12px; the visible line is thin and lights up on hover */}
       <span
         className={cn(
-          "absolute rounded-full bg-white/[0.07] transition-all duration-150",
-          "group-hover:bg-emerald-400/50 group-focus-visible:bg-emerald-400/60",
+          "absolute rounded-full bg-line transition-all duration-150",
+          "group-hover:bg-accent group-focus-visible:bg-accent",
           dir === "v"
             ? "left-1/2 top-1/2 h-[3px] w-10 -translate-x-1/2 -translate-y-1/2 group-hover:w-20"
             : "left-1/2 top-1/2 h-10 w-[3px] -translate-x-1/2 -translate-y-1/2 group-hover:h-20"

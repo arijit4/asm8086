@@ -1,4 +1,5 @@
 pub mod emulator;
+mod files;
 
 use std::sync::{Mutex, MutexGuard};
 use tauri::State;
@@ -91,6 +92,7 @@ fn emu_memory_read(
 pub fn run() {
     tauri::Builder::default()
         .manage(EmulatorState::default())
+        .manage(files::GrantedPaths::default())
         .invoke_handler(tauri::generate_handler![
             emu_assemble,
             emu_snapshot,
@@ -103,8 +105,12 @@ pub fn run() {
             emu_key,
             emu_clear_screen,
             emu_set_speed,
-            emu_memory_read
+            emu_memory_read,
+            files::file_open,
+            files::file_save,
+            files::file_save_as
         ])
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             if cfg!(debug_assertions) {

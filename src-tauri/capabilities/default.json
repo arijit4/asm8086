@@ -6,7 +6,8 @@
     "main",
     "cpu-tool",
     "console-tool",
-    "memory-tool"
+    "memory-tool",
+    "trace-tool"
   ],
   "permissions": [
     "core:default",

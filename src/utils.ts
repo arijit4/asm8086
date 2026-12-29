@@ -26,3 +26,12 @@ export function groupBin(v: number, w = 16): string {
   const b = bin(v, w);
   return b.replace(/(\d{4})(?=\d)/g, "$1 ");
 }
+
+export type ToolName = "CPU" | "Console" | "Memory" | "Trace";
+
+export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number; minHeight: number }> = {
+  CPU: { width: 440, height: 580, minHeight: 440 },
+  Console: { width: 640, height: 460, minHeight: 280 },
+  Memory: { width: 760, height: 340, minHeight: 260 },
+  Trace: { width: 1000, height: 540, minHeight: 320 },
+};

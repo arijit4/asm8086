@@ -226,32 +226,19 @@ export function highlightAssemblyLine(line: string): AssemblyHighlightPart[] {
   return parts;
 }
 
-const darkHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: "#4b5563", fontStyle: "italic" },
-  { tag: tags.string, color: "#bef264" },
-  { tag: tags.number, color: "#5eead4" },
-  { tag: tags.keyword, color: "#c4b5fd", fontWeight: "500" },
-  { tag: tags.atom, color: "#7dd3fc", fontWeight: "500" },
-  { tag: tags.typeName, color: "#fbbf24" },
-  { tag: tags.labelName, color: "#f472b6" },
-  { tag: tags.operator, color: "#e879f9" },
-  { tag: tags.punctuation, color: "#63666f" },
-  { tag: tags.invalid, color: "#f87171" },
+const highlight = HighlightStyle.define([
+  { tag: tags.comment, color: "var(--syn-comment)", fontStyle: "italic" },
+  { tag: tags.string, color: "var(--syn-string)" },
+  { tag: tags.number, color: "var(--syn-number)" },
+  { tag: tags.keyword, color: "var(--syn-keyword)", fontWeight: "500" },
+  { tag: tags.atom, color: "var(--syn-mnemonic)", fontWeight: "500" },
+  { tag: tags.typeName, color: "var(--syn-register)" },
+  { tag: tags.labelName, color: "var(--syn-label)" },
+  { tag: tags.operator, color: "var(--syn-operator)" },
+  { tag: tags.punctuation, color: "var(--syn-punctuation)" },
+  { tag: tags.invalid, color: "var(--app-danger)" },
 ]);
 
-const lightHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: "#64748b", fontStyle: "italic" },
-  { tag: tags.string, color: "#15803d" },
-  { tag: tags.number, color: "#0f766e" },
-  { tag: tags.keyword, color: "#7c3aed", fontWeight: "500" },
-  { tag: tags.atom, color: "#0369a1", fontWeight: "500" },
-  { tag: tags.typeName, color: "#b45309" },
-  { tag: tags.labelName, color: "#be185d" },
-  { tag: tags.operator, color: "#a21caf" },
-  { tag: tags.punctuation, color: "#64748b" },
-  { tag: tags.invalid, color: "#dc2626" },
-]);
-
-export function asmLanguage(theme: "dark" | "light" = "dark"): Extension {
-  return [asm8086, syntaxHighlighting(theme === "light" ? lightHighlight : darkHighlight)];
+export function asmLanguage(): Extension {
+  return [asm8086, syntaxHighlighting(highlight)];
 }

@@ -73,17 +73,17 @@ export default function MemoryPanel({
 
   return (
     <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center gap-2 border-b border-white/[0.05] py-1">
+      <header className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1.5">
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {/* segment preset */}
-          <div className="flex overflow-hidden rounded-md border border-white/10">
+          <div className="flex overflow-hidden rounded-md border border-line">
             {SEG_ORDER.map((s) => (
               <button
                 key={s.key}
                 onClick={() => setSegMode(s.key)}
                 className={cn(
                   "px-2 py-1 font-mono text-[10px] font-bold transition-colors",
-                  segMode === s.key ? "bg-sky-500/20 text-sky-300" : "bg-black/30 text-zinc-500 hover:text-zinc-300"
+                  segMode === s.key ? "bg-info/15 text-info" : "bg-bg text-muted hover:text-fg"
                 )}
               >
                 {s.key}
@@ -94,42 +94,42 @@ export default function MemoryPanel({
             <input
               value={customSeg}
               onChange={(e) => setCustomSeg(e.target.value.toUpperCase())}
-              className="h-[26px] w-16 rounded-md border border-white/10 bg-black/40 px-1.5 font-mono text-[10px] text-sky-300 outline-none focus:border-sky-400/50"
+              className="h-7 w-16 rounded-md border border-line bg-bg px-1.5 font-mono text-[10px] text-info outline-none focus:border-info/40"
               maxLength={4}
               spellCheck={false}
             />
           )}
-          <span className="font-mono text-[11px] text-zinc-600">:</span>
+          <span className="font-mono text-[11px] text-faint">:</span>
           <input
             value={offStr}
             onChange={(e) => setOffStr(e.target.value.toUpperCase())}
-            className="h-[26px] w-16 rounded-md border border-white/10 bg-black/40 px-1.5 font-mono text-[10px] text-sky-300 outline-none focus:border-sky-400/50"
+            className="h-7 w-16 rounded-md border border-line bg-bg px-1.5 font-mono text-[10px] text-info outline-none focus:border-info/40"
             maxLength={4}
             spellCheck={false}
             aria-label="Offset in hexadecimal"
           />
-          <button onClick={() => goPage(-1)} aria-label="Previous memory page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
+          <button onClick={() => goPage(-1)} aria-label="Previous memory page" className="grid h-7 w-7 place-items-center rounded-md border border-line bg-bg text-muted transition-colors hover:text-fg">
             <ChevronLeft size={12} />
           </button>
-          <button onClick={() => goPage(1)} aria-label="Next memory page" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-zinc-100">
+          <button onClick={() => goPage(1)} aria-label="Next memory page" className="grid h-7 w-7 place-items-center rounded-md border border-line bg-bg text-muted transition-colors hover:text-fg">
             <ChevronRight size={12} />
           </button>
-          <button onClick={followSP} aria-label="Follow stack pointer" className="grid h-[26px] w-[26px] place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-400 transition-colors hover:text-emerald-300">
+          <button onClick={followSP} aria-label="Follow stack pointer" title="Follow stack pointer" className="grid h-7 w-7 place-items-center rounded-md border border-line bg-bg text-muted transition-colors hover:text-accent">
             <LocateFixed size={12} />
           </button>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-auto py-1">
-        <table className="w-full border-collapse font-mono text-[11.5px] leading-[1.55]">
+      <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
+        <table className="w-full border-collapse font-mono text-xs leading-[1.7]">
           <tbody>
             {Array.from({ length: ROWS }).map((_, r) => {
               const rowOff = (base + r * COLS) & 0xffff;
               const label = segMode === "DS" ? labelAt.get(rowOff) : undefined;
               return (
                 <tr key={r} className="group/row">
-                  <td className="w-[92px] select-none whitespace-nowrap pr-2 text-right text-zinc-600">
-                    {hex(segVal)}<span className="text-zinc-700">:</span>{hex(rowOff)}
+                  <td className="w-[92px] select-none whitespace-nowrap pr-2 text-right text-faint">
+                    {hex(segVal)}<span className="text-faint">:</span>{hex(rowOff)}
                   </td>
                   <td className="whitespace-nowrap">
                     {Array.from({ length: COLS }).map((_, c) => {
@@ -142,10 +142,10 @@ export default function MemoryPanel({
                           className={cn(
                             "inline-block w-[26px] rounded-[3px] text-center",
                             hit
-                              ? "bg-amber-400/20 text-amber-200 [text-shadow:0_0_8px_rgba(251,191,36,0.45)]"
+                              ? "bg-warn/15 text-warn"
                               : v === 0
-                                ? "text-zinc-700"
-                                : "text-zinc-300",
+                                ? "text-faint"
+                                : "text-fg",
                             c === 7 && "mr-3"
                           )}
                         >
@@ -154,13 +154,13 @@ export default function MemoryPanel({
                       );
                     })}
                   </td>
-                  <td className="w-[150px] select-none whitespace-pre pl-2 text-zinc-600">
+                  <td className="w-[150px] select-none whitespace-pre pl-2 text-faint">
                     {Array.from({ length: COLS }).map((_, c) => {
                       const v = memory[r * COLS + c] ?? 0;
                       return v >= 32 && v < 127 ? String.fromCharCode(v) : "·";
                     })}
                     {label && (
-                      <span className="ml-2 rounded border border-pink-400/30 bg-pink-500/10 px-1 text-[9px] font-bold tracking-wider text-pink-300">
+                      <span className="ml-2 rounded border border-line bg-hover px-1 text-[11px] font-bold tracking-wider text-muted">
                         {label}
                       </span>
                     )}
@@ -172,10 +172,10 @@ export default function MemoryPanel({
         </table>
       </div>
 
-      <footer className="flex items-center justify-between border-t border-white/[0.05] py-1 font-mono text-[9px] tracking-wide text-zinc-600">
+      <footer className="flex items-center justify-between border-t border-line px-3 py-1.5 font-mono text-[11px] tracking-wide text-faint">
         <span>1 MB address space · physical {hex(physBase, 5)}H</span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-2 w-2 rounded-[2px] bg-sky-400/30" /> written this step
+          <span className="inline-block h-2 w-2 rounded-[2px] bg-warn/15" /> written this step
         </span>
       </footer>
     </section>

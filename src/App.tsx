@@ -129,7 +129,7 @@ export default function App() {
     if (!popup) {
       const root = document.createElement("div");
       const offset = toolWindowsRef.current.size * 28;
-      root.style.cssText = `position:fixed;z-index:1000;width:${width}px;height:${height}px;max-width:calc(100vw - 20px);left:${20 + offset}px;top:${20 + offset}px;resize:both;overflow:hidden;background:var(--app-bg);border:1px solid var(--app-border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)`;
+      root.style.cssText = `position:fixed;z-index:1000;width:${width}px;height:${height + 36}px;max-width:calc(100vw - 20px);left:${20 + offset}px;top:${20 + offset}px;resize:both;overflow:hidden;background:var(--app-bg);border:1px solid var(--app-border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)`;
       document.body.appendChild(root);
       toolWindowsRef.current.set(name, { name, window: null, root, inApp: true });
       setToolsInAppMode(true);

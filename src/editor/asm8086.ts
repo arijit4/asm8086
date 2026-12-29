@@ -85,37 +85,130 @@ function normalizeCode(code: string): string {
   return result.trim();
 }
 
+const LABEL = /^([A-Za-z_.$?@][\w.$?@]*):(?!:)\s*(.*)$/;
+const DATA_DEFINITION = /^([A-Za-z_.$?@][\w.$?@]*) (D[BWDQT]\b.*)$/i;
+const INDENT = "    ";
+/** Longer lines don't drag the trailing-comment column of their block out. */
+const MAX_COMMENT_COLUMN = 40;
+
+interface FormattedLine {
+  indent: string;
+  code: string;
+  comment: string;
+  closesBlock: boolean;
+}
+
+/** `label:` followed by an instruction gets one space; `ES:[DI]` is left alone. */
+function splitLabel(code: string): string {
+  const match = code.match(LABEL);
+  if (!match || REGS.has(match[1].toUpperCase())) return code;
+  return match[2] ? `${match[1]}: ${match[2]}` : `${match[1]}:`;
+}
+
+/** Runs of lines separated by blank lines. */
+function blocks(lines: FormattedLine[]): FormattedLine[][] {
+  const result: FormattedLine[][] = [[]];
+  for (const line of lines) {
+    if (!line.code && !line.comment) result.push([]);
+    else result[result.length - 1].push(line);
+  }
+  return result;
+}
+
+/** Lines up the `DB`/`DW` column of neighbouring data definitions. */
+function alignData(block: FormattedLine[]) {
+  const definitions = block.flatMap((line) => {
+    const match = line.code.match(DATA_DEFINITION);
+    return match ? [{ line, name: match[1], rest: match[2] }] : [];
+  });
+  const width = Math.max(0, ...definitions.map((d) => d.name.length));
+  for (const d of definitions) d.line.code = `${d.name.padEnd(width)} ${d.rest}`;
+}
+
 /**
- * Applies a predictable MASM-style layout without changing instruction text,
- * quoted strings, or comments.
+ * Applies a predictable MASM-style layout. Only whitespace changes: instruction
+ * text, quoted strings and comments are left as written.
+ *
+ * - directives and PROC/ENDP lines sit at their block's level
+ * - everything inside a section or block is indented one step further,
+ *   except labels, which stay one step out
+ * - a PROC without an ENDP ends where the next one starts
+ * - a comment on its own line follows the code below it
+ * - trailing comments share one column per blank-line-separated block
  */
 export function formatAssembly(source: string): string {
-  let indentLevel = 0;
-  let section = "";
+  /** Open PROC/SEGMENT/MACRO blocks, innermost last. */
+  const open: Array<{ kind: string; name: string }> = [];
+  let inSection = false;
+  const sourceLines = source.split("\n");
+  const terminated = new Set(
+    sourceLines.flatMap((line) => {
+      const match = splitComment(line)[0].match(/^\s*([^\s:]+)\s+ENDP\b/i);
+      return match ? [match[1].toUpperCase()] : [];
+    })
+  );
 
-  return source
-    .split("\n")
-    .map((line) => {
-      const [rawCode, rawComment] = splitComment(line);
-      const code = normalizeCode(rawCode);
-      if (!code) return rawComment ? rawComment.trim() : "";
+  const lines = sourceLines.map((line): FormattedLine => {
+    const [rawCode, rawComment] = splitComment(line);
+    const code = splitLabel(normalizeCode(rawCode));
+    const comment = rawComment.trim();
+    if (!code) return { indent: "", code, comment, closesBlock: false };
 
-      const words = code.split(/\s+/);
-      const first = words[0].toUpperCase();
-      const second = words[1]?.toUpperCase();
-      const hasLabel = /^[A-Za-z_.$?][\w.$?]*:/.test(code);
-      const closesBlock = BLOCK_CLOSERS.has(first) || BLOCK_CLOSERS.has(second ?? "");
-      const opensBlock = BLOCK_OPENERS.has(first) || BLOCK_OPENERS.has(second ?? "");
+    const words = code.split(" ");
+    const first = words[0].toUpperCase();
+    const second = words[1]?.toUpperCase() ?? "";
+    const closesBlock = BLOCK_CLOSERS.has(first) || BLOCK_CLOSERS.has(second);
+    const opener = BLOCK_OPENERS.has(second) ? second : BLOCK_OPENERS.has(first) ? first : null;
+    const isDirective = first.startsWith(".") || first === "END";
 
-      if (closesBlock) indentLevel = Math.max(0, indentLevel - 1);
-      if (SECTION_DIRECTIVES.has(first)) section = first;
+    if (closesBlock) open.pop();
+    if (isDirective || opener === "PROC") {
+      // Close procedures that never say where they end.
+      while (open.length) {
+        const top = open[open.length - 1];
+        if (top.kind !== "PROC" || terminated.has(top.name)) break;
+        open.pop();
+      }
+    }
 
-      const isTopLevel = hasLabel || first.startsWith(".") || closesBlock || first === "END";
-      const indent = isTopLevel ? 0 : indentLevel || (section === ".DATA" ? 1 : 0);
-      const formatted = `${" ".repeat(indent * 4)}${code}${rawComment ? ` ${rawComment.trim()}` : ""}`;
+    const body = open.length || (inSection ? 1 : 0);
+    let level = body;
+    if (isDirective) level = 0;
+    else if (closesBlock || opener) level = open.length;
+    else if (LABEL.test(code)) level = Math.max(0, body - 1);
 
-      if (opensBlock) indentLevel += 1;
-      return formatted;
+    if (SECTION_DIRECTIVES.has(first)) inSection = true;
+    if (opener) open.push({ kind: opener, name: first });
+
+    return { indent: INDENT.repeat(level), code, comment, closesBlock };
+  });
+
+  // A comment on its own line takes the indentation of the code it describes.
+  let next: FormattedLine | undefined;
+  let previousIndent = "";
+  const indents = lines.map((line) => (line.code ? (previousIndent = line.indent) : previousIndent));
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (line.code) next = line;
+    else if (line.comment) line.indent = !next || next.closesBlock ? indents[i] : next.indent;
+  }
+
+  for (const block of blocks(lines)) {
+    alignData(block);
+    const widths = block
+      .filter((line) => line.code && line.comment)
+      .map((line) => line.indent.length + line.code.length)
+      .filter((width) => width <= MAX_COMMENT_COLUMN);
+    const column = Math.max(0, ...widths);
+    for (const line of block) {
+      if (line.code && line.comment) line.code = line.code.padEnd(column - line.indent.length);
+    }
+  }
+
+  return lines
+    .map(({ indent, code, comment }) => {
+      if (!code) return comment ? indent + comment : "";
+      return `${indent}${code}${comment ? ` ${comment}` : ""}`;
     })
     .join("\n");
 }

@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "asm8086",
+        "backgroundColor": "#0c0d0f",
         "width": 800,
         "height": 600,
         "minWidth": 800,

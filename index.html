@@ -13,8 +13,76 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=JetBrains+Mono:ital,wght@0,400;0,450;0,500;0,600;0,700;1,400&display=swap"
       rel="stylesheet"
     />
+    <!-- Painted before the app bundle runs; src/splash.ts removes it. -->
+    <style>
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #0c0d0f;
+        color: #e4e4e7;
+        font: 600 15px Inter, system-ui, sans-serif;
+        transition: opacity 0.25s ease;
+      }
+      #splash.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash .bar {
+        width: 96px;
+        height: 2px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: rgba(127, 127, 127, 0.25);
+      }
+      #splash .bar::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        background: #34d399;
+        animation: splash-slide 0.9s ease-in-out infinite;
+      }
+      @keyframes splash-slide {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(250%); }
+      }
+      html[data-theme="light"] #splash {
+        background: #ffffff;
+        color: #18181b;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .bar::after { animation: none; width: 100%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Loading asm8086">
+      <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" aria-hidden="true" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#111418"/>
+        <g fill="none" stroke="#f4f4f5" stroke-width="5.5">
+          <rect x="14.75" y="13.75" width="21" height="16" rx="6"/>
+          <rect x="12.75" y="29.75" width="25" height="20.5" rx="7"/>
+        </g>
+        <rect x="43" y="42" width="11" height="11" rx="2.5" fill="#34d399"/>
+      </svg>
+      <span>asm8086</span>
+      <div class="bar"></div>
+    </div>
+    <script>
+      // Tool windows load this page too, but get no splash.
+      (function () {
+        var theme = localStorage.getItem("emu8086.theme");
+        if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+        if (new URLSearchParams(location.search).has("toolWindow")) document.getElementById("splash").remove();
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

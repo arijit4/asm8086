@@ -1,6 +1,7 @@
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
+use super::charset;
 use super::{
     assembler::{AsmError, Program, assemble},
     cpu::{CPU, CpuError, InputKind, IoBridge, NeedInput},
@@ -155,7 +156,7 @@ impl Screen {
                 if self.col > chars.len() {
                     chars.resize(self.col, ' ');
                 }
-                let ch = if value >= 32 { char::from(value) } else { ' ' };
+                let ch = charset::glyph(value);
                 if self.col < chars.len() {
                     chars[self.col] = ch;
                 } else {
@@ -842,5 +843,44 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Some(2), Some(3), Some(4)]
         );
+    }
+}
+
+#[cfg(test)]
+mod charset_tests {
+    use super::*;
+
+    #[test]
+    fn extended_characters_print_as_dos_shows_them() {
+        let source = r#".model small
+.data
+msg db 'é ñ ░▒▓ ╔═╗ ', 0E1h, 219, '$'
+.code
+main proc
+    mov ax, @data
+    mov ds, ax
+    lea dx, msg
+    mov ah, 9
+    int 21h
+    mov dl, 'ü'
+    mov ah, 2
+    int 21h
+    mov dl, 3
+    int 21h
+    mov ah, 4ch
+    int 21h
+main endp
+end main"#;
+        let mut machine = Machine::default();
+        assert!(machine.assemble(source).errors.is_empty());
+        machine.run();
+        let snapshot = machine.tick(100);
+        assert!(snapshot.screen.rows.iter().any(|row| row == "é ñ ░▒▓ ╔═╗ ß█ü♥"), "{:?}", snapshot.screen.rows);
+    }
+
+    #[test]
+    fn characters_outside_the_code_page_are_reported() {
+        let errors = Machine::default().assemble(".data\nx db '€'\n").errors;
+        assert!(errors[0].message.contains("code page 437"), "{}", errors[0].message);
     }
 }

@@ -3,17 +3,85 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="emu8086 web studio — assemble, run and debug 8086 assembly in the browser" />
-    <meta name="theme-color" content="#07090c" />
-    <title>emu8086 · Web Assembly Studio</title>
+    <meta name="description" content="asm8086 — write, run and debug 8086 assembly" />
+    <meta name="theme-color" content="#0c0d0f" />
+    <title>asm8086</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%221024%22%20height%3D%221024%22%20viewBox%3D%220%200%2064%2064%22%3E%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%23111418%22/%3E%20%3Cg%20fill%3D%22none%22%20stroke%3D%22%23f4f4f5%22%20stroke-width%3D%225.5%22%3E%20%3Crect%20x%3D%2214.75%22%20y%3D%2213.75%22%20width%3D%2221%22%20height%3D%2216%22%20rx%3D%226%22/%3E%20%3Crect%20x%3D%2212.75%22%20y%3D%2229.75%22%20width%3D%2225%22%20height%3D%2220.5%22%20rx%3D%227%22/%3E%20%3C/g%3E%20%3Crect%20x%3D%2243%22%20y%3D%2242%22%20width%3D%2211%22%20height%3D%2211%22%20rx%3D%222.5%22%20fill%3D%22%2334d399%22/%3E%20%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=JetBrains+Mono:ital,wght@0,400;0,450;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=JetBrains+Mono:ital,wght@0,400;0,450;0,500;0,600;0,700;1,400&display=swap"
       rel="stylesheet"
     />
+    <!-- Painted before the app bundle runs; src/splash.ts removes it. -->
+    <style>
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #0c0d0f;
+        color: #e4e4e7;
+        font: 600 15px Inter, system-ui, sans-serif;
+        transition: opacity 0.25s ease;
+      }
+      #splash.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash .bar {
+        width: 96px;
+        height: 2px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: rgba(127, 127, 127, 0.25);
+      }
+      #splash .bar::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        background: #34d399;
+        animation: splash-slide 0.9s ease-in-out infinite;
+      }
+      @keyframes splash-slide {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(250%); }
+      }
+      html[data-theme="light"] #splash {
+        background: #ffffff;
+        color: #18181b;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .bar::after { animation: none; width: 100%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Loading asm8086">
+      <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" aria-hidden="true" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="15" fill="#111418"/>
+        <g fill="none" stroke="#f4f4f5" stroke-width="5.5">
+          <rect x="14.75" y="13.75" width="21" height="16" rx="6"/>
+          <rect x="12.75" y="29.75" width="25" height="20.5" rx="7"/>
+        </g>
+        <rect x="43" y="42" width="11" height="11" rx="2.5" fill="#34d399"/>
+      </svg>
+      <span>asm8086</span>
+      <div class="bar"></div>
+    </div>
+    <script>
+      // Match the theme before the first paint; tool windows pass theirs in the URL.
+      (function () {
+        var theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("emu8086.theme");
+        if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

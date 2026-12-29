@@ -5,33 +5,30 @@ import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditorView } from "@codemirror/view";
-import { FileCode2, AlertTriangle, CheckCircle2, CircleDot, X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import { Machine, type Snapshot } from "./emulator/machine";
-import { EXAMPLES, type Example } from "./examples";
-import Header from "./components/Header";
+import { EXAMPLES } from "./examples";
+import Header, { type Theme } from "./components/Header";
+import { Button, IconButton, Modal } from "./components/ui";
+import EditorArea from "./components/EditorArea";
+import { docName, isDirty, useWorkspace } from "./useWorkspace";
 import CodeEditor, { jumpToLine } from "./components/CodeEditor";
 import { formatAssembly } from "./editor/asm8086";
+import AsciiPanel from "./components/AsciiPanel";
+import CalculatorPanel from "./components/CalculatorPanel";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, EXECUTION_SPEEDS, hex, fmtCount } from "./utils";
+import { cn, EXECUTION_SPEEDS, hex, fmtCount, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 
 const THEME_KEY = "emu8086.theme";
-const FONT_SIZE_KEY = "emu8086.editor-font-size";
-type Theme = "dark" | "light" | "system";
-type ToolWindow = "CPU" | "Console" | "Memory" | "Trace";
+const FONT_SIZE_KEY = "emu8086.editor-font-size.v2";
+type ToolWindow = ToolName;
 type CpuAction = "run" | "pause" | "step" | "step-back" | "reset";
 type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
-const TOOL_WINDOW_SIZE: Record<ToolWindow, { width: number; height: number }> = {
-  CPU: { width: 440, height: 440 },
-  Console: { width: 640, height: 500 },
-  Memory: { width: 720, height: 250 },
-  Trace: { width: 1000, height: 520 },
-};
-
 function containsConsoleIo(source: string): boolean {
   const code = source.replace(/;[^\r\n]*/g, "");
   return /^\s*(?:[\w.$?@]+\s*:\s*)?(?:INT\s+(?:10H?|16H?|21H?|0X(?:10|16|21))\b|(?:IN|OUT)\s+)/im.test(code);
@@ -43,9 +40,6 @@ export default function App() {
   const machine = machineRef.current;
 
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
-  const [code, setCode] = useState(EXAMPLES[0].code);
-  const [activeExample, setActiveExample] = useState(EXAMPLES[0].title);
-  const [isExampleOpen, setIsExampleOpen] = useState(true);
   const [speedIdx, setSpeedIdx] = useState(3);
   const [vimOn, setVimOn] = useState(false);
   const [completionOn, setCompletionOn] = useState(true);
@@ -62,11 +56,21 @@ export default function App() {
     window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
   );
   const [editorFontSize, setEditorFontSize] = useState(() => {
-    const stored = Number(localStorage.getItem(FONT_SIZE_KEY));
-    return Number.isFinite(stored) ? Math.min(24, Math.max(9, stored)) : 11;
+    const stored = Number(localStorage.getItem(FONT_SIZE_KEY) ?? 13);
+    return Number.isFinite(stored) ? Math.min(24, Math.max(9, stored)) : 13;
   });
-  const viewRef = useRef<EditorView | null>(null);
-  const { release, showNotice, checking, verdict, checkForUpdate, dismissRelease } = useUpdateCheck();
+  const viewsRef = useRef(new Map<number, EditorView>());
+  /** The document loaded into the emulator. */
+  const [programId, setProgramId] = useState(0);
+  const programRef = useRef(0);
+  /** True from Run/Assemble until the CPU window closes; the program then stays put. */
+  const sessionRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const confirmDiscardRef = useRef<() => Promise<boolean>>(async () => true);
+  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+  const notify = (message: string, isError = false) => setToast({ message, isError });
+  const updates = useUpdateCheck(() => confirmDiscardRef.current());
+  const { release, showNotice, checking, verdict, checkForUpdate, dismissRelease } = updates;
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -86,6 +90,12 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.isError ? 8000 : 2500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
     localStorage.setItem(FONT_SIZE_KEY, String(editorFontSize));
   }, [editorFontSize]);
 
@@ -97,16 +107,17 @@ export default function App() {
       return;
     }
 
-    const { width, height } = TOOL_WINDOW_SIZE[name];
+    const { width, height, minHeight } = TOOL_WINDOW_SIZE[name];
     const child = new WebviewWindow(label, {
       url: name === "CPU"
         ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
         : `/?toolWindow=${name}&theme=${resolvedTheme}`,
-      title: name,
+      title: TOOL_TITLE[name] ?? name,
+      backgroundColor: WINDOW_BACKGROUND[resolvedTheme],
       width,
       height,
       minWidth: width,
-      minHeight: height,
+      minHeight,
       resizable: true,
     });
     void child.once("tauri://error", (event) => {
@@ -127,7 +138,7 @@ export default function App() {
     if (!popup) {
       const root = document.createElement("div");
       const offset = toolWindowsRef.current.size * 28;
-      root.style.cssText = `position:fixed;z-index:1000;width:${width}px;height:${height}px;max-width:calc(100vw - 20px);left:${20 + offset}px;top:${20 + offset}px;resize:both;overflow:hidden;background:var(--app-bg);border:1px solid var(--app-border);box-shadow:0 12px 40px rgba(0,0,0,.35)`;
+      root.style.cssText = `position:fixed;z-index:1000;width:${width}px;height:${height + 36}px;max-width:calc(100vw - 20px);left:${20 + offset}px;top:${20 + offset}px;resize:both;overflow:hidden;background:var(--app-bg);border:1px solid var(--app-border);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)`;
       document.body.appendChild(root);
       toolWindowsRef.current.set(name, { name, window: null, root, inApp: true });
       setToolsInAppMode(true);
@@ -136,7 +147,7 @@ export default function App() {
     }
 
     popup.document.open();
-    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${name}</title></head><body style="margin:0"></body></html>`);
+    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${TOOL_TITLE[name] ?? name}</title></head><body style="margin:0;background:${WINDOW_BACKGROUND[resolvedTheme]}"></body></html>`);
     popup.document.close();
     document.querySelectorAll('style, link[rel="stylesheet"]').forEach((style) => {
       popup.document.head.appendChild(style.cloneNode(true));
@@ -160,7 +171,7 @@ export default function App() {
     if (isTauri()) {
       void createNativeToolWindow(name).catch((error: unknown) => {
         console.error(`Unable to open the ${name} window.`, error);
-        window.alert(`Unable to open the ${name} window.`);
+        notify(`Couldn't open the ${name} window.`, true);
       });
       return;
     }
@@ -178,28 +189,33 @@ export default function App() {
     if (remaining.length === 0) setToolsInAppMode(false);
   };
 
-  const closeAllToolWindows = async (cpuWindowIsClosing = false) => {
+  /** Ending a run keeps the reference windows; quitting closes everything. */
+  const closeAllToolWindows = async ({ cpuWindowIsClosing = false, keepReference = false } = {}) => {
+    const kept = new Map<ToolWindow, ToolWindowEntry>();
     for (const entry of toolWindowsRef.current.values()) {
-      if (cpuWindowIsClosing && entry.name === "CPU") continue;
-      if (entry.window) entry.window.close();
+      if (keepReference && REFERENCE_TOOLS.includes(entry.name)) kept.set(entry.name, entry);
+      else if (cpuWindowIsClosing && entry.name === "CPU") continue;
+      else if (entry.window) entry.window.close();
       else entry.root.remove();
     }
-    toolWindowsRef.current.clear();
-    setToolWindows([]);
-    setToolsInAppMode(false);
+    toolWindowsRef.current = kept;
+    setToolWindows(Array.from(kept.values()));
+    if (kept.size === 0) setToolsInAppMode(false);
 
     if (isTauri()) {
+      const keptLabels = ["main"];
+      if (cpuWindowIsClosing) keptLabels.push("cpu-tool");
+      if (keepReference) keptLabels.push(...REFERENCE_TOOLS.map((name) => `${name.toLowerCase()}-tool`));
       const windows = await getAllWindows();
-      await Promise.all(windows
-        .filter((child) => child.label !== "main" && !(cpuWindowIsClosing && child.label === "cpu-tool"))
-        .map((child) => child.close()));
+      await Promise.all(windows.filter((child) => !keptLabels.includes(child.label)).map((child) => child.close()));
     }
   };
 
   const endRunSession = (cpuWindowIsClosing = false) => {
+    sessionRef.current = false;
     if (endingSessionRef.current) return;
     endingSessionRef.current = true;
-    void Promise.all([machine.assemble(), closeAllToolWindows(cpuWindowIsClosing)])
+    void Promise.all([machine.assemble(), closeAllToolWindows({ cpuWindowIsClosing, keepReference: true })])
       .catch((error: unknown) => console.error("Unable to end the emulator run session.", error))
       .finally(() => { endingSessionRef.current = false; });
   };
@@ -235,7 +251,10 @@ export default function App() {
           endRunSession(true);
         }
       };
-      const onBeforeUnload = () => {
+      const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (dirtyRef.current) event.preventDefault();
+      };
+      const onPageHide = () => {
         editorClosingRef.current = true;
         for (const entry of toolWindowsRef.current.values()) {
           if (entry.window) entry.window.close();
@@ -244,9 +263,11 @@ export default function App() {
       };
       window.addEventListener("message", onMessage);
       window.addEventListener("beforeunload", onBeforeUnload);
+      window.addEventListener("pagehide", onPageHide);
       return () => {
         window.removeEventListener("message", onMessage);
         window.removeEventListener("beforeunload", onBeforeUnload);
+        window.removeEventListener("pagehide", onPageHide);
       };
     }
 
@@ -256,8 +277,9 @@ export default function App() {
     void currentWindow.onCloseRequested((event) => {
       if (editorClosingRef.current) return;
       event.preventDefault();
-      editorClosingRef.current = true;
       void (async () => {
+        if (!(await confirmDiscardRef.current())) return;
+        editorClosingRef.current = true;
         try {
           await closeAllToolWindows();
         } catch (error) {
@@ -294,7 +316,8 @@ export default function App() {
       const open = Array.from(toolWindowsRef.current.values()).filter((entry) => !entry.window || !entry.window.closed);
       if (open.length !== toolWindowsRef.current.size) {
         toolWindowsRef.current = new Map(open.map((entry) => [entry.name, entry]));
-        if (!open.some((entry) => entry.name === "CPU")) endRunSession(true);
+        const cpuClosed = toolWindows.some((entry) => entry.name === "CPU") && !open.some((entry) => entry.name === "CPU");
+        if (cpuClosed) endRunSession(true);
         else setToolWindows(open);
       }
     }, 500);
@@ -318,48 +341,84 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const onChange = (v: string) => {
-    setCode(v);
-    machine.setSource(v);
+  const ws = useWorkspace({ initial: EXAMPLES[0], notify });
+  dirtyRef.current = ws.docs.some(isDirty);
+  confirmDiscardRef.current = ws.confirmDiscardAll;
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
+
+  const loadProgram = (id: number) => {
+    programRef.current = id;
+    setProgramId(id);
+    machine.setSource(ws.find(id)?.code ?? "");
   };
 
-  const pickExample = (ex: Example) => {
-    setCode(ex.code);
-    setActiveExample(ex.title);
-    setIsExampleOpen(true);
-    machine.setSource(ex.code);
-    machine.assemble();
+  const onChange = (id: number, code: string) => {
+    ws.edit(id, code);
+    if (id === programRef.current) machine.setSource(code);
   };
 
-  const openCode = (nextCode: string, fileName: string) => {
-    setCode(nextCode);
-    setActiveExample(fileName.replace(/\.(?:asm|txt)$/i, "") || "Untitled");
-    setIsExampleOpen(false);
-    machine.setSource(nextCode);
-    machine.assemble();
-  };
+  // Outside a run session, status and errors follow whichever file is in front.
+  // Closing the file being debugged ends the session.
+  const programOpen = ws.docs.some((doc) => doc.id === programId);
+  useEffect(() => {
+    if (programOpen && (sessionRef.current || programId === ws.activeId)) return;
+    loadProgram(ws.activeId);
+    if (programOpen) void machine.assemble();
+    else endRunSession();
+  }, [ws.activeId, programOpen]);
 
-  const newFile = () => {
-    setCode("");
-    setActiveExample("Untitled");
-    setIsExampleOpen(false);
-    machine.setSource("");
-    machine.assemble();
-  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const actions = wsRef.current;
+      let action: (() => unknown) | null = null;
+      if (key === "s") action = () => (event.shiftKey ? actions.saveAs() : actions.save());
+      else if (key === "tab") action = () => actions.cycle(event.shiftKey ? -1 : 1);
+      // defaultPrevented: Vim mode has already claimed the key.
+      else if (!event.defaultPrevented && !event.shiftKey) {
+        if (key === "o") action = actions.openFile;
+        else if (key === "n") action = actions.newFile;
+        else if (key === "w") action = () => actions.close();
+        else if (key === "\\") action = () => actions.split("row");
+      }
+      if (!action) return;
+      event.preventDefault();
+      if (!document.querySelector('[role="dialog"]')) void action();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Keep the cursor in whichever editor is in front.
+  useEffect(() => {
+    // Next frame: a new editor has to exist and be visible first.
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector('[role="dialog"]')) viewsRef.current.get(ws.activeId)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ws.activeId]);
 
   const onAssemble = async () => {
     try {
-      if (await machine.assemble()) openToolWindow("CPU");
+      loadProgram(ws.currentId());
+      sessionRef.current = await machine.assemble();
+      if (sessionRef.current) openToolWindow("CPU");
     } catch (error) {
       console.error("Unable to assemble the program.", error);
-      window.alert("Unable to assemble the program.");
+      notify("Couldn't assemble the program.", true);
     }
   };
 
-  const onRun = async () => {
+  /** `id` is the file to run; the CPU window resumes the one already loaded. */
+  const onRun = async (id = ws.currentId()) => {
     try {
+      loadProgram(id);
+      const code = machine.source;
       const status = machine.snapshot().status;
       if ((machine.dirty || status === "halted" || status === "error") && !(await machine.assemble())) return;
+      sessionRef.current = true;
       openToolWindow("CPU");
       if (containsConsoleIo(code)) {
         openToolWindow("Console");
@@ -372,14 +431,14 @@ export default function App() {
       await machine.run();
     } catch (error) {
       console.error("Unable to run the program.", error);
-      window.alert("Unable to run the program.");
+      notify("Couldn't run the program.", true);
     }
   };
 
   const handleCpuAction = async (action: CpuAction) => {
     switch (action) {
       case "run":
-        await onRun();
+        await onRun(programRef.current);
         break;
       case "pause":
         await machine.pause();
@@ -399,7 +458,7 @@ export default function App() {
   const dispatchCpuAction = (action: CpuAction) => {
     void handleCpuAction(action).catch((error: unknown) => {
       console.error(`Unable to ${action} the emulator.`, error);
-      window.alert(`Unable to ${action} the emulator.`);
+      notify(`Couldn't ${action} the emulator.`, true);
     });
   };
 
@@ -445,22 +504,38 @@ export default function App() {
       ? snap.execLine
       : null;
 
+  const running = snap.status === "running";
+  const program = ws.find(programId);
+
   return (
     <div
-      className="flex h-screen flex-col overflow-hidden bg-[var(--app-bg)] text-[var(--app-text)]"
-      onContextMenu={(event) => event.preventDefault()}
+      className="flex h-screen flex-col overflow-hidden bg-bg text-fg"
+      onContextMenu={(event) => {
+        // Keep the native copy/paste menu where text is editable.
+        if (!(event.target as Element).closest?.(".cm-editor, input, textarea")) event.preventDefault();
+      }}
     >
-      <UpdateNotice release={showNotice ? release : null} onDismiss={dismissRelease} />
+      <UpdateNotice
+        release={showNotice ? release : null}
+        stage={updates.stage}
+        progress={updates.progress}
+        onInstall={() => void updates.install()}
+        onDismiss={dismissRelease}
+      />
 
       <Header
-        onAssemble={() => void onAssemble()}
+        onNew={ws.newFile}
+        onOpen={() => void ws.openFile()}
+        onSave={() => void ws.save()}
+        onSaveAs={() => void ws.saveAs()}
+        onClose={() => void ws.close()}
+        onSplit={ws.split}
+        onOpenTool={openToolWindow}
         examples={EXAMPLES}
-        activeExample={activeExample}
-        onPickExample={pickExample}
-        code={code}
-        onOpenCode={openCode}
-        onNewFile={newFile}
-        isExampleOpen={isExampleOpen}
+        onPickExample={(example) => ws.openExample(example.title, example.code)}
+        onAssemble={() => void onAssemble()}
+        onRun={() => void onRun()}
+        running={running}
         theme={theme}
         onTheme={setTheme}
         editorFontSize={editorFontSize}
@@ -473,112 +548,105 @@ export default function App() {
         checkingForUpdate={checking}
         updateVerdict={verdict}
         onCheckForUpdate={() => void checkForUpdate(true)}
+        onShowUpdate={updates.openNotice}
+        autoUpdate={updates.autoUpdate}
+        onAutoUpdate={updates.setAutoUpdate}
       />
 
-      <main className="min-h-0 flex-1 overflow-hidden p-2">
-        <section className="flex h-full min-h-0 flex-col overflow-hidden border border-[var(--app-border)] bg-[var(--app-surface)]">
-            <header className="flex items-center justify-between gap-2 border-b border-[var(--app-border)] px-3 py-2">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <FileCode2 size={12} className="shrink-0 text-zinc-500" />
-                <span className="font-mono text-[11px] font-medium text-zinc-300">main.asm</span>
-                {snap.dirty ? (
-                  <span className="flex shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-amber-300">
-                    <CircleDot size={8} />
-                    EDITED
-                  </span>
-                ) : snap.errors.length === 0 ? (
-                  <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-emerald-300">
-                    <CheckCircle2 size={8} />
-                    ASSEMBLED
-                  </span>
-                ) : (
-                  <span className="flex shrink-0 items-center gap-1 rounded-full border border-red-400/25 bg-red-500/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-red-300">
-                    <AlertTriangle size={8} />
-                    {snap.errors.length} ERROR{snap.errors.length === 1 ? "" : "S"}
-                  </span>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="hidden font-mono text-[9px] tracking-wider text-zinc-600 sm:block">
-                  {snap.codeBytes}B code · {snap.dataBytes}B data
-                </span>
-              </div>
-            </header>
-
-            <div className="min-h-0 flex-1">
-              <CodeEditor
-                value={code}
-                onChange={onChange}
-                execLine={execLine}
-                running={snap.status === "running"}
-                vimEnabled={vimOn}
-                completionEnabled={completionOn}
-                onRunShortcut={onRun}
-                onStepShortcut={() => machine.step()}
-                onFormatShortcut={formatAssembly}
-                onViewReady={(v) => (viewRef.current = v)}
-                fontSize={editorFontSize}
-                theme={resolvedTheme}
-              />
-            </div>
-
-            {snap.errors.length > 0 && (
-              <div className="max-h-24 overflow-y-auto border-t border-red-400/15 px-3.5 py-2">
-                {snap.errors.slice(0, 4).map((e, i) => (
-                  <button
-                    key={i}
-                    onClick={() => jumpToLine(viewRef.current, e.line)}
-                    className="flex w-full items-center gap-2 rounded px-1 py-[3px] text-left font-mono text-[11px] text-red-300/90 transition-colors hover:bg-red-500/10"
-                  >
-                    <AlertTriangle size={10} className="shrink-0 text-red-400/70" />
-                    <span className="shrink-0 text-red-400/70">line {e.line}</span>
-                    <span className="truncate">{e.message}</span>
-                  </button>
-                ))}
-                {snap.errors.length > 4 && (
-                  <p className="px-1 pt-1 font-mono text-[10px] text-red-300/50">+ {snap.errors.length - 4} more…</p>
-                )}
-              </div>
-            )}
-        </section>
+      <main className="min-h-0 flex-1">
+        <EditorArea
+          workspace={ws}
+          renderEditor={(id) => (
+            <CodeEditor
+              value={ws.find(id)?.code ?? ""}
+              onChange={(code) => onChange(id, code)}
+              execLine={id === programId ? execLine : null}
+              running={id === programId && running}
+              vimEnabled={vimOn}
+              completionEnabled={completionOn}
+              onRunShortcut={() => void onRun(id)}
+              onStepShortcut={() => {
+                if (!sessionRef.current) loadProgram(id);
+                sessionRef.current = true;
+                void machine.step();
+              }}
+              onFormatShortcut={formatAssembly}
+              onViewReady={(view) => viewsRef.current.set(id, view)}
+              fontSize={editorFontSize}
+            />
+          )}
+        />
       </main>
 
-      {/* ---------------- status bar ---------------- */}
-      <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden border-t border-[var(--app-border)] px-3 font-mono text-[10px] text-zinc-500">
-        <span className="flex min-w-0 items-center gap-1.5">
+      {snap.errors.length > 0 && (
+        <section aria-label="Assembly errors" className="max-h-32 shrink-0 overflow-y-auto border-t border-line bg-surface p-1.5">
+          {snap.errors.map((e, i) => (
+            <button
+              key={i}
+              onClick={() => {
+                ws.activate(programId);
+                // The editor may have been hidden; wait until it is laid out.
+                requestAnimationFrame(() => jumpToLine(viewsRef.current.get(programId) ?? null, e.line));
+              }}
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1 text-left font-mono text-xs hover:bg-hover"
+            >
+              <AlertTriangle size={12} className="shrink-0 text-danger" />
+              {program && ws.docs.length > 1 && <span className="shrink-0 text-muted">{docName(program)}</span>}
+              <span className="shrink-0 text-muted">Line {e.line}</span>
+              <span className="truncate">{e.message}</span>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <footer className="flex h-7 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-line px-3 text-[11px] text-muted">
+        <span className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
               "h-1.5 w-1.5 shrink-0 rounded-full",
-              snap.status === "running" && "bg-emerald-400 dot-pulse",
-              snap.status === "waiting" && "bg-sky-400 dot-pulse",
-              snap.status === "paused" && "bg-amber-400",
-              snap.status === "error" && "bg-red-400",
-              (snap.status === "idle" || snap.status === "halted") && "bg-zinc-500"
+              running && "bg-accent",
+              snap.status === "waiting" && "bg-info",
+              snap.status === "paused" && "bg-warn",
+              snap.status === "error" && "bg-danger",
+              (snap.status === "idle" || snap.status === "halted") && "bg-faint"
             )}
           />
           <span className="truncate">{snap.message}</span>
         </span>
-        <span className="ml-auto hidden shrink-0 items-center gap-4 md:flex">
-          <span>
-            CS:IP{" "}
-            <span className="text-zinc-300">
-              {hex(snap.segs[1])}:{hex(snap.ipAddr)}
-            </span>
-          </span>
-          <span className="max-w-56 truncate">
-            <span className="text-zinc-600">next&nbsp;</span>
-            <span className="text-sky-300/80">{snap.current}</span>
-          </span>
-          <span>
-            <span className="text-zinc-600">undo </span>
-            <span className={snap.canStepBack ? "text-amber-300/80" : "text-zinc-600"}>{snap.historyDepth}</span>
-          </span>
-          <span>
-            <span className="text-emerald-400/80">{fmtCount(snap.cycles)}</span> instr
-          </span>
+        {toolsInAppMode && <span className="truncate text-faint">Pop-ups blocked; tools open inside this window</span>}
+        <span className="ml-auto hidden shrink-0 items-center gap-4 font-mono md:flex">
+          <span>{snap.codeBytes} B code · {snap.dataBytes} B data</span>
+          <span>CS:IP {hex(snap.segs[1])}:{hex(snap.ipAddr)}</span>
+          <span>{fmtCount(snap.cycles)} instr</span>
         </span>
-        {toolsInAppMode && <span className="text-[9px] text-zinc-600">Pop-ups blocked; tools are shown as separate in-app windows</span>}
       </footer>
+
+      {ws.asking && (
+        <Modal title="Unsaved changes" onClose={() => ws.answer("cancel")}>
+          <p className="mb-5 text-xs leading-relaxed text-muted">
+            Save your changes to <span className="font-medium text-fg">{docName(ws.asking)}</span> before closing it?
+          </p>
+          <div className="flex items-center gap-2">
+            <Button className="mr-auto text-danger enabled:hover:text-danger" onClick={() => ws.answer("discard")}>
+              Don't save
+            </Button>
+            <Button variant="outline" onClick={() => ws.answer("cancel")}>Cancel</Button>
+            <Button variant="primary" data-autofocus onClick={() => ws.answer("save")}>Save</Button>
+          </div>
+        </Modal>
+      )}
+
+      {toast && (
+        <div
+          role={toast.isError ? "alert" : "status"}
+          className="fixed bottom-10 left-1/2 z-[1200] flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-lg border border-line bg-surface py-1.5 pl-3 pr-1.5 text-xs shadow-xl shadow-black/25"
+        >
+          <span className={cn("min-w-0 break-words", toast.isError && "text-danger")}>{toast.message}</span>
+          <IconButton label="Dismiss" onClick={() => setToast(null)}>
+            <X size={13} />
+          </IconButton>
+        </div>
+      )}
       {toolWindows.map((entry) => {
         const panel = entry.name === "CPU"
           ? (
@@ -587,13 +655,13 @@ export default function App() {
               speeds={EXECUTION_SPEEDS}
               speedIdx={speedIdx}
               onSpeedIdx={setSpeedIdx}
-              onRun={() => void onRun()}
+              onRun={() => void onRun(programRef.current)}
               onPause={() => dispatchCpuAction("pause")}
               onStep={() => dispatchCpuAction("step")}
               onStepBack={() => dispatchCpuAction("step-back")}
               onReset={() => dispatchCpuAction("reset")}
               openTools={toolWindows.reduce<Array<"Console" | "Memory" | "Trace">>((open, tool) => {
-                if (tool.name !== "CPU") open.push(tool.name);
+                if (tool.name === "Console" || tool.name === "Memory" || tool.name === "Trace") open.push(tool.name);
                 return open;
               }, [])}
               onLaunchTool={openToolWindow}
@@ -603,15 +671,17 @@ export default function App() {
             ? <ConsolePanel machine={machine} snap={snap} />
             : entry.name === "Memory"
               ? <MemoryPanel machine={machine} snap={snap} />
-              : <TracePanel machine={machine} />;
+              : entry.name === "Trace"
+                ? <TracePanel machine={machine} />
+                : entry.name === "ASCII" ? <AsciiPanel /> : <CalculatorPanel />;
         return createPortal(
           entry.inApp ? (
-            <div className="in-app-tool-window flex h-full w-full flex-col border border-[var(--app-border)] bg-[var(--app-surface)]">
-              <div className="flex h-8 shrink-0 items-center justify-between border-b border-[var(--app-border)] px-2 text-[11px] text-zinc-400">
+            <div className="in-app-tool-window flex h-full w-full flex-col bg-bg text-fg">
+              <div className="flex h-9 shrink-0 items-center justify-between border-b border-line pl-3 pr-1 text-xs font-medium">
                 <span>{entry.name}</span>
-                <button onClick={() => closeToolWindow(entry.name)} aria-label={`Close ${entry.name} window`} className="grid h-6 w-6 place-items-center text-zinc-500 hover:text-zinc-100">
+                <IconButton label={`Close ${entry.name} window`} onClick={() => closeToolWindow(entry.name)}>
                   <X size={13} />
-                </button>
+                </IconButton>
               </div>
               <div className="min-h-0 min-w-0 flex-1">{panel}</div>
             </div>

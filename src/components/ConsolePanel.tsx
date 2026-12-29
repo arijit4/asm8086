@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Eraser, MousePointerClick } from "lucide-react";
+import { cp437Byte } from "../cp437";
 import type { Machine, Snapshot } from "../emulator/machine";
 
 function esc(s: string): string {
@@ -58,10 +59,17 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (machine.status !== "waiting") return;
-    let code: number | null = null;
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) code = e.key.charCodeAt(0);
-    else if (e.key === "Enter") code = 13;
-    else if (e.key === "Backspace") code = 8;
+    const code = e.key === "Enter" ? 13 : e.key === "Backspace" ? 8 : null;
+    if (code !== null) {
+      e.preventDefault();
+      machine.key(code);
+    }
+  };
+
+  // Printable characters come from `keypress`, which also delivers AltGr and Alt+numpad input.
+  const onKeyPress = (e: React.KeyboardEvent) => {
+    if (machine.status !== "waiting" || e.charCode < 32) return;
+    const code = cp437Byte(String.fromCharCode(e.charCode));
     if (code !== null) {
       e.preventDefault();
       machine.key(code);
@@ -70,10 +78,10 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
 
   return (
     <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
-      <header className="flex items-center justify-end gap-2 border-b border-white/[0.05] py-1">
+      <header className="flex items-center justify-end gap-2 border-b border-line px-2 py-1">
         <div className="flex items-center gap-2">
           {snap.status === "waiting" && (
-            <span className="flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9px] font-bold tracking-widest text-sky-300">
+            <span className="flex items-center gap-1.5 rounded-full border border-info/40 bg-info/15 px-2 py-0.5 text-[11px] font-bold tracking-widest text-info">
               <MousePointerClick size={10} />
               {snap.waiting === "line" ? "TYPE A LINE + ENTER" : "PRESS ANY KEY"}
             </span>
@@ -81,7 +89,8 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
           <button
             onClick={() => void machine.clearScreen()}
             aria-label="Clear screen"
-            className="grid h-6 w-6 place-items-center rounded-md border border-white/10 bg-black/30 text-zinc-500 transition-colors hover:border-white/20 hover:text-zinc-200"
+            title="Clear screen"
+            className="grid h-7 w-7 place-items-center rounded-md border border-line bg-bg text-muted transition-colors hover:border-line hover:text-fg"
           >
             <Eraser size={11} />
           </button>
@@ -92,9 +101,10 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
         ref={wrapRef}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className="crt relative min-h-0 flex-1 cursor-text overflow-y-auto px-2 py-1 outline-none"
+        onKeyPress={onKeyPress}
+        className="crt relative min-h-0 flex-1 cursor-text overflow-auto px-3 py-2 outline-none"
       >
-        <div ref={preRef} className="relative z-10 font-mono text-[11px] text-emerald-300/95" />
+        <div ref={preRef} className="font-mono text-[13px] text-fg" />
       </div>
     </section>
   );

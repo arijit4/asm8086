@@ -1,87 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { getVersion } from "@tauri-apps/api/app";
+import { useEffect, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import {
-  Hammer, File, FolderOpen, Download, ChevronDown,
-  Check, ChevronRight, ArrowLeft, Info, X,
-  Settings, Sun, Moon, Monitor, Minus, Plus, RefreshCw,
+  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
+  Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, Table2, Wrench, X,
 } from "lucide-react";
+import packageJson from "../../package.json";
 import type { Example } from "../examples";
-import { cn } from "../utils";
+import { cn, type ReferenceToolName } from "../utils";
+import { Button, IconButton, Kbd, Logo, Modal } from "./ui";
 
-type Theme = "dark" | "light" | "system";
-
-interface SavePickerWindow extends Window {
-  showSaveFilePicker?: (options?: {
-    suggestedName?: string;
-    types?: Array<{
-      description?: string;
-      accept: Record<string, string[]>;
-    }>;
-  }) => Promise<{
-    createWritable: () => Promise<{
-      write: (data: string) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  }>;
-  showOpenFilePicker?: (options?: {
-    multiple?: boolean;
-    types?: Array<{
-      description?: string;
-      accept: Record<string, string[]>;
-    }>;
-  }) => Promise<Array<{
-    name: string;
-    getFile: () => Promise<File>;
-    createWritable: () => Promise<{
-      write: (data: string) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  }>>;
-}
-
-interface BtnProps {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  variant?: "ghost" | "run" | "warn";
-  title?: string;
-  pulse?: boolean;
-}
-
-// @ts-ignore
-function Btn({ icon, label, onClick, disabled, variant = "ghost", pulse }: BtnProps) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "group/btn flex h-8 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2 text-[11px] font-medium transition-colors",
-        variant === "run" &&
-          "border-emerald-500 text-emerald-400 hover:bg-white/[0.04]",
-        variant === "warn" &&
-          "border-amber-500 text-amber-400 hover:bg-white/[0.04]",
-        variant === "ghost" &&
-          "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100",
-        disabled && "cursor-not-allowed opacity-35"
-      )}
-    >
-      <span className={cn(pulse && !disabled && "dot-pulse")}>{icon}</span>
-      <span className="topbar-button-label hidden sm:inline">{label}</span>
-    </button>
-  );
-}
+export type Theme = "dark" | "light" | "system";
 
 interface Props {
-  onAssemble: () => void;
+  onNew: () => void;
+  onOpen: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  onClose: () => void;
+  onSplit: (direction: "row" | "column") => void;
+  onOpenTool: (name: ReferenceToolName) => void;
   examples: Example[];
-  activeExample: string;
-  onPickExample: (e: Example) => void;
-  code: string;
-  onOpenCode: (code: string, fileName: string) => void;
-  onNewFile: () => void;
-  isExampleOpen: boolean;
+  onPickExample: (example: Example) => void;
+  onAssemble: () => void;
+  onRun: () => void;
+  running: boolean;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   editorFontSize: number;
@@ -94,390 +36,253 @@ interface Props {
   checkingForUpdate: boolean;
   updateVerdict: string | null;
   onCheckForUpdate: () => void;
+  onShowUpdate: () => void;
+  autoUpdate: boolean;
+  onAutoUpdate: (enabled: boolean) => void;
+}
+
+type MenuName = "file" | "examples" | "tools" | "settings";
+
+const SHORTCUTS: Array<[string, string]> = [
+  ["Run", "Ctrl+Enter"],
+  ["Step one instruction", "F10"],
+  ["Format source", "Ctrl+Alt+L"],
+  ["Find", "Ctrl+F"],
+  ["Open file", "Ctrl+O"],
+  ["Save", "Ctrl+S"],
+  ["Save as", "Ctrl+Shift+S"],
+  ["Close tab", "Ctrl+W"],
+  ["Next tab", "Ctrl+Tab"],
+  ["Split right", "Ctrl+\\"],
+];
+
+function MenuItem({ icon, label, hint, onClick }: { icon?: ReactNode; label: ReactNode; hint?: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-hover"
+    >
+      {icon && <span className="text-muted">{icon}</span>}
+      <span className="min-w-0 flex-1">{label}</span>
+      {hint && <span className="font-mono text-[10px] text-faint">{hint}</span>}
+    </button>
+  );
+}
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-4 py-1.5 text-xs">
+      {label}
+      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span className="relative h-4 w-7 rounded-full bg-line transition after:absolute after:left-0.5 after:top-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:shadow after:transition peer-checked:bg-accent peer-checked:after:translate-x-3 peer-focus-visible:outline-2 peer-focus-visible:outline-accent" />
+    </label>
+  );
 }
 
 export default function Header(p: Props) {
-  const [fileOpen, setFileOpen] = useState(false);
-  const [examplesOpen, setExamplesOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"Appearance" | "Editor" | "Updates" | null>(null);
+  const [menu, setMenu] = useState<MenuName | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLDivElement>(null);
-  const settingsRef = useRef<HTMLDivElement>(null);
-  const helpCloseRef = useRef<HTMLButtonElement>(null);
-  const openedFileRef = useRef<{
-    createWritable: () => Promise<{
-      write: (data: string) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  } | null>(null);
-  useEffect(() => {
-    getVersion()
-      .then(setAppVersion)
-      .catch((error) => console.warn("Unable to determine the app version.", error));
-  }, []);
 
   useEffect(() => {
-    if (!fileOpen && !settingsOpen) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-
-      if (fileOpen && !fileRef.current?.contains(target)) {
-        setFileOpen(false);
-        setExamplesOpen(false);
-      }
-      if (settingsOpen && !settingsRef.current?.contains(target)) {
-        setSettingsOpen(false);
-        setSettingsSection(null);
-      }
+    if (!menu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!target.closest?.("[data-menu]")) setMenu(null);
     };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [fileOpen, settingsOpen]);
-
-  useEffect(() => {
-    if (!helpOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    helpCloseRef.current?.focus();
-
-    const handleDialogKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setHelpOpen(false);
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-        helpCloseRef.current?.focus();
-      }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
     };
-
-    document.addEventListener("keydown", handleDialogKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("keydown", handleDialogKeyDown);
-      previousFocus?.focus();
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
     };
-  }, [helpOpen]);
+  }, [menu]);
 
-  const saveAsCode = async () => {
-    const baseName = p.activeExample.trim().replace(/\.[^/.]+$/, "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_") || "main";
-    const picker = (window as SavePickerWindow).showSaveFilePicker;
-
-    if (!picker) {
-      window.alert("Saving to a chosen location is not supported by this browser. Please use a Chromium-based browser.");
-      return;
-    }
-
-    try {
-      const handle = await picker({
-        suggestedName: `${baseName}.asm`,
-        types: [{ description: "Assembly", accept: { "text/plain": [".asm"] } }],
-      });
-      openedFileRef.current = handle;
-      const writable = await handle.createWritable();
-      await writable.write(p.code);
-      await writable.close();
-      setFileOpen(false);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      console.error("Unable to save the assembly file.", error);
-      window.alert("Unable to save the assembly file.");
-    }
+  const toggle = (name: MenuName) => setMenu((current) => (current === name ? null : name));
+  const pick = (action: () => void) => () => {
+    setMenu(null);
+    action();
   };
 
-  const saveCode = async () => {
-    if (!openedFileRef.current) {
-      await saveAsCode();
-      return;
-    }
+  const dropdown = (name: MenuName, trigger: ReactNode, content: ReactNode, className: string) => (
+    <div data-menu className="relative">
+      {trigger}
+      {menu === name && (
+        <div
+          className={cn(
+            "absolute top-full z-[100] mt-1.5 rounded-lg border border-line bg-surface p-1 shadow-xl shadow-black/20",
+            className
+          )}
+        >
+          {content}
+        </div>
+      )}
+    </div>
+  );
 
-    try {
-      const writable = await openedFileRef.current.createWritable();
-      await writable.write(p.code);
-      await writable.close();
-      setFileOpen(false);
-    } catch (error) {
-      console.error("Unable to save the opened assembly file.", error);
-    }
-  };
-
-  const createNewFile = () => {
-    openedFileRef.current = null;
-    p.onNewFile();
-    setFileOpen(false);
-  };
-
-  const openFile = async () => {
-    const openPicker = (window as SavePickerWindow).showOpenFilePicker;
-    if (!openPicker) {
-      fileInputRef.current?.click();
-      setFileOpen(false);
-      return;
-    }
-
-    try {
-      const [handle] = await openPicker({
-        multiple: false,
-        types: [{ description: "Assembly or text", accept: { "text/plain": [".asm", ".txt"] } }],
-      });
-      if (!handle) return;
-      const file = await handle.getFile();
-      openedFileRef.current = handle;
-      p.onOpenCode(await file.text(), file.name);
-      setFileOpen(false);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      console.error("Unable to open the assembly file.", error);
-    }
-  };
-
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    openedFileRef.current = null;
-    const text = await file.text();
-    p.onOpenCode(text, file.name);
-  };
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
-      event.preventDefault();
-      if (event.shiftKey) {
-        void saveAsCode();
-      } else if (!p.isExampleOpen) {
-        void saveCode();
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  });
+  const menuButton = (name: MenuName, label: string, icon: ReactNode) => (
+    <Button onClick={() => toggle(name)} aria-expanded={menu === name} aria-haspopup="menu" aria-label={label}>
+      {icon}
+      <span className="topbar-label">{label}</span>
+      <ChevronDown size={11} className="opacity-60" />
+    </Button>
+  );
 
   return (
     <>
-    <header className="relative z-30 flex h-12 shrink-0 items-center gap-2 border-b border-[var(--app-border)] px-3 sm:px-4 [container-name:app-topbar] [container-type:inline-size]">
-      <div className="topbar-brand flex shrink-0 items-center gap-3">
-        <div className="flex items-baseline gap-2">
-          <h1 className="text-sm font-semibold tracking-tight text-zinc-100">asm8086</h1>
-          <span className="topbar-version text-[10px] text-zinc-500">{appVersion ? `v${appVersion}` : ""}</span>
-        </div>
-      </div>
-
-      <div className="topbar-divider mx-1 h-5 w-px shrink-0 bg-[var(--app-border)] sm:mx-2" />
-
-      <div className="topbar-controls flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        <Btn icon={<Hammer size={13} />} label="Assemble" onClick={p.onAssemble} />
-      </div>
-      {/* file menu */}
-      <div ref={fileRef} className="topbar-file relative shrink-0">
-        <button
-          onClick={() => {
-            setFileOpen((v) => !v);
-            setExamplesOpen(false);
-          }}
-          aria-expanded={fileOpen}
-          className="flex h-8 items-center gap-1.5 px-2 text-[11px] text-zinc-400 hover:text-zinc-100"
-        >
-          <File size={13} className="shrink-0" />
-          <span className="topbar-menu-label">File</span>
-          <ChevronDown size={12} className={cn("text-zinc-500 transition-transform", fileOpen && "rotate-180")} />
-        </button>
-        {fileOpen && (
-          <div className="absolute right-0 z-[100] mt-2 w-56 overflow-visible rounded-xl border border-white/10 bg-[#0d1015]/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl">
-            <button onClick={createNewFile} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100">
-              <File size={14} className="ml-0.5 mr-0.5 text-zinc-500" />
-              New file
-            </button>
-            <button onClick={openFile} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100">
-              <FolderOpen size={14} className="ml-0.5 mr-0.5 text-zinc-500" />
-              Open
-            </button>
-            <button
-              onClick={() => void saveCode()}
-              disabled={p.isExampleOpen}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
-            >
-              <Download size={14} className="ml-0.5 mr-0.5 text-zinc-500" />
-              <span className="flex-1">Save</span>
-              <kbd className="font-mono text-[9px] text-zinc-600">Ctrl+S</kbd>
-            </button>
-            <button onClick={() => void saveAsCode()} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100">
-              <Download size={14} className="ml-0.5 mr-0.5 text-zinc-500" />
-              <span className="flex-1">Save as</span>
-              <kbd className="font-mono text-[9px] text-zinc-600">Ctrl+Shift+S</kbd>
-            </button>
-            <div className="relative">
-              <button
-                onClick={() => setExamplesOpen((v) => !v)}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100"
-              >
-                <File size={14} className="ml-0.5 mr-0.5 text-zinc-500" />
-                <span className="flex-1">Examples</span>
-                <ChevronDown size={12} className={cn("text-zinc-500 transition-transform", examplesOpen && "rotate-180")} />
-              </button>
-              {examplesOpen && (
-                <div className="absolute right-full top-0 mr-1 w-80 overflow-hidden rounded-xl border border-white/10 bg-[#0d1015]/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl">
-                  <div className="border-b border-white/[0.06] px-2.5 py-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">Example programs</p>
-                  </div>
-                  <div className="max-h-80 overflow-y-auto">
-                    {p.examples.map((ex) => (
-                      <button
-                        key={ex.id}
-                        onClick={() => {
-                          p.onPickExample(ex);
-                          setFileOpen(false);
-                          setExamplesOpen(false);
-                        }}
-                        className="group flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-emerald-500/[0.08]"
-                      >
-                        <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded border border-white/10 bg-white/[0.04] font-mono text-[9px] text-zinc-500 group-hover:border-emerald-400/30 group-hover:text-emerald-400">
-                          {ex.id.replace("ex", "")}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-200">
-                            {ex.title}
-                            {ex.title === p.activeExample && <Check size={11} className="text-emerald-400" />}
-                          </span>
-                          <span className="block truncate font-mono text-[10px] text-zinc-500">{ex.tag}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-      <input ref={fileInputRef} type="file" accept=".asm,.txt,text/plain" className="hidden" onChange={handleFileChange} />
-
-      <div ref={settingsRef} className="topbar-settings relative shrink-0">
-        <button
-          onClick={() => {
-            setSettingsOpen((v) => !v);
-            setSettingsSection(null);
-          }}
-          aria-label="Settings"
-          aria-expanded={settingsOpen}
-          className="flex h-8 items-center gap-1.5 px-2 text-[11px] text-zinc-400 hover:text-zinc-100"
-        >
-          <Settings size={13} />
-          <span className="topbar-menu-label">Settings</span>
-          <ChevronDown size={12} />
-          {p.updateAvailable && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
-        </button>
-        {settingsOpen && (
-          <div className="absolute right-0 z-[100] mt-1 w-64 border border-[var(--app-border)] bg-[var(--app-surface)] p-1 shadow-xl">
-            {settingsSection ? (
-              <>
-                <button onClick={() => setSettingsSection(null)} className="flex w-full items-center gap-2 border-b border-[var(--app-border)] px-2 py-2 text-left text-[11px] text-zinc-500 hover:text-zinc-200">
-                  <ArrowLeft size={12} /> Settings / {settingsSection}
-                </button>
-                {settingsSection === "Appearance" && (
-                  <div className="space-y-2 p-2">
-                    <p className="text-[11px] text-zinc-400">Theme</p>
-                    <div className="flex gap-1">
-                      {([["dark", Moon, "Dark"], ["light", Sun, "Light"], ["system", Monitor, "System"]] as const).map(([value, Icon, label]) => (
-                        <button key={value} onClick={() => p.onTheme(value)} className={cn("flex flex-1 flex-col items-center gap-1 border px-2 py-2 text-[10px]", p.theme === value ? "border-emerald-500 text-emerald-400" : "border-[var(--app-border)] text-zinc-500")}>
-                          <Icon size={13} />{label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {settingsSection === "Editor" && (
-                  <div className="space-y-3 p-2">
-                    <label className="flex items-center justify-between text-[11px] text-zinc-300">
-                      Vim keybindings
-                      <input type="checkbox" checked={p.vimOn} onChange={(event) => p.onVim(event.target.checked)} />
-                    </label>
-                    <label className="flex items-center justify-between text-[11px] text-zinc-300">
-                      Code completion
-                      <input type="checkbox" checked={p.completionOn} onChange={(event) => p.onCompletion(event.target.checked)} />
-                    </label>
-                    <div className="flex items-center gap-2 text-[11px] text-zinc-300">
-                      <span className="flex-1">Font size: {p.editorFontSize}px</span>
-                      <button onClick={() => p.onEditorFontSize(Math.max(9, p.editorFontSize - 1))} aria-label="Decrease editor font size"><Minus size={13} /></button>
-                      <input type="range" min={9} max={24} value={p.editorFontSize} onChange={(event) => p.onEditorFontSize(Number(event.target.value))} className="slider w-20" aria-label="Editor font size" />
-                      <button onClick={() => p.onEditorFontSize(Math.min(24, p.editorFontSize + 1))} aria-label="Increase editor font size"><Plus size={13} /></button>
-                    </div>
-                  </div>
-                )}
-                {settingsSection === "Updates" && (
-                  <div className="p-2">
-                    <button onClick={p.onCheckForUpdate} disabled={p.checkingForUpdate} className="flex w-full items-center justify-between py-1 text-left text-[11px] text-zinc-300 hover:text-zinc-100 disabled:opacity-50">
-                      {p.checkingForUpdate ? "Checking for updates..." : "Check for updates"}
-                      <RefreshCw size={13} className={cn(p.checkingForUpdate && "animate-spin")} />
-                    </button>
-                    {p.updateVerdict && <p className="mt-2 text-[10px] text-zinc-500" role="status">{p.updateVerdict}</p>}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div>
-                {(["Appearance", "Editor", "Updates"] as const).map((section) => (
-                  <button key={section} onClick={() => setSettingsSection(section)} className="flex w-full items-center justify-between px-2 py-2 text-left text-[11px] text-zinc-300 hover:bg-white/[0.04]">
-                    {section}<ChevronRight size={12} className="text-zinc-500" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="topbar-help relative shrink-0">
-        <button onClick={() => setHelpOpen((open) => !open)} aria-label="Help and keyboard shortcuts" aria-expanded={helpOpen} className="flex h-8 items-center gap-1.5 px-2 text-[11px] text-zinc-500 hover:text-zinc-100">
-          <Info size={15} />
-          <span className="topbar-menu-label">Info</span>
-        </button>
-      </div>
-    </header>
-    {helpOpen && createPortal(
-      <div
-        className="fixed inset-0 z-[100] grid place-items-center bg-black/65 p-4 backdrop-blur-sm"
-        onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setHelpOpen(false);
-        }}
+      <header
+        className="relative z-30 flex h-12 shrink-0 items-center gap-1 border-b border-line px-3 [container-name:app-topbar] [container-type:inline-size]"
       >
-        <section
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="help-dialog-title"
-          className="w-full max-w-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-5 shadow-2xl shadow-black/50"
-        >
-          <div className="mb-3 flex items-center justify-between gap-4">
-            <h2 id="help-dialog-title" className="text-sm font-semibold text-zinc-100">Quick guide</h2>
-            <button
-              ref={helpCloseRef}
-              onClick={() => setHelpOpen(false)}
-              aria-label="Close help dialog"
-              className="grid h-8 w-8 shrink-0 place-items-center text-zinc-500 hover:text-zinc-100"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <p className="mb-4 text-[12px] leading-relaxed text-zinc-400">
-            Write 8086 assembly and assemble it to open the CPU window. Run and step through the program there. Open the Console from the CPU window when needed for I/O; Memory is also available there. Tool windows fit their contents, with an in-app fallback if browser pop-ups are blocked.
+        <div className="mr-3 flex items-center gap-2">
+          <Logo />
+          <h1 className="topbar-label text-[13px] font-semibold tracking-tight">asm8086</h1>
+        </div>
+
+        {dropdown(
+          "file",
+          menuButton("file", "File", <FilePlus2 size={14} />),
+          <div role="menu">
+            <MenuItem icon={<FilePlus2 size={14} />} label="New" hint={isTauri() ? "Ctrl+N" : undefined} onClick={pick(p.onNew)} />
+            <MenuItem icon={<FolderOpen size={14} />} label="Open…" hint="Ctrl+O" onClick={pick(p.onOpen)} />
+            <div className="my-1 border-t border-line" />
+            <MenuItem icon={<Save size={14} />} label="Save" hint="Ctrl+S" onClick={pick(p.onSave)} />
+            <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint="Ctrl+Shift+S" onClick={pick(p.onSaveAs)} />
+            <div className="my-1 border-t border-line" />
+            <MenuItem icon={<Columns2 size={14} />} label="Split right" hint="Ctrl+\\" onClick={pick(() => p.onSplit("row"))} />
+            <MenuItem icon={<Rows2 size={14} />} label="Split down" onClick={pick(() => p.onSplit("column"))} />
+            <MenuItem icon={<X size={14} />} label="Close tab" hint="Ctrl+W" onClick={pick(p.onClose)} />
+          </div>,
+          "left-0 w-56"
+        )}
+
+        {dropdown(
+          "examples",
+          menuButton("examples", "Examples", <BookOpen size={14} />),
+          <div role="menu" className="max-h-[70vh] overflow-y-auto">
+            {p.examples.map((example) => (
+              <MenuItem
+                key={example.id}
+                label={
+                  <>
+                    <span className="block font-medium">{example.title}</span>
+                    <span className="block truncate text-[11px] text-muted">{example.tag}</span>
+                  </>
+                }
+                onClick={pick(() => p.onPickExample(example))}
+              />
+            ))}
+          </div>,
+          "left-0 w-72"
+        )}
+
+        {dropdown(
+          "tools",
+          menuButton("tools", "Tools", <Wrench size={14} />),
+          <div role="menu">
+            <MenuItem icon={<Table2 size={14} />} label="ASCII chart" onClick={pick(() => p.onOpenTool("ASCII"))} />
+            <MenuItem icon={<Calculator size={14} />} label="Calculator" onClick={pick(() => p.onOpenTool("Calculator"))} />
+          </div>,
+          "left-0 w-44"
+        )}
+
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window">
+            <Hammer size={13} />
+            <span className="topbar-label">Assemble</span>
+          </Button>
+          <Button variant="primary" onClick={p.onRun} disabled={p.running} title="Run (Ctrl+Enter)">
+            <Play size={13} fill="currentColor" />
+            <span className="topbar-label">{p.running ? "Running" : "Run"}</span>
+          </Button>
+
+          <span className="mx-1.5 h-4 w-px bg-line" />
+
+          {dropdown(
+            "settings",
+            <IconButton label="Settings" onClick={() => toggle("settings")} aria-expanded={menu === "settings"} className="relative">
+              <Settings size={15} />
+              {p.updateAvailable && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />}
+            </IconButton>,
+            <div className="p-2">
+              <p className="mb-1.5 text-[11px] font-medium text-muted">Theme</p>
+              <div className="flex gap-0.5 rounded-lg border border-line p-0.5">
+                {([["light", Sun, "Light"], ["dark", Moon, "Dark"], ["system", Monitor, "System"]] as const).map(
+                  ([value, Icon, label]) => (
+                    <Button
+                      key={value}
+                      onClick={() => p.onTheme(value)}
+                      aria-pressed={p.theme === value}
+                      className={cn("h-6 flex-1 px-1", p.theme === value && "bg-hover text-fg")}
+                    >
+                      <Icon size={12} /> {label}
+                    </Button>
+                  )
+                )}
+              </div>
+
+              <p className="mb-1 mt-3 text-[11px] font-medium text-muted">Editor</p>
+              <div className="flex items-center justify-between py-0.5 text-xs">
+                Font size
+                <div className="flex items-center gap-1">
+                  <IconButton label="Decrease font size" disabled={p.editorFontSize <= 9} onClick={() => p.onEditorFontSize(p.editorFontSize - 1)}>
+                    <Minus size={12} />
+                  </IconButton>
+                  <span className="w-8 text-center tabular-nums text-muted">{p.editorFontSize}</span>
+                  <IconButton label="Increase font size" disabled={p.editorFontSize >= 24} onClick={() => p.onEditorFontSize(p.editorFontSize + 1)}>
+                    <Plus size={12} />
+                  </IconButton>
+                </div>
+              </div>
+              <Toggle label="Vim keybindings" checked={p.vimOn} onChange={p.onVim} />
+              <Toggle label="Code completion" checked={p.completionOn} onChange={p.onCompletion} />
+
+              <div className="-mx-2 my-2 border-t border-line" />
+              {isTauri() && <Toggle label="Auto-update" checked={p.autoUpdate} onChange={p.onAutoUpdate} />}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-muted" role="status">
+                  {p.updateVerdict ?? `Version ${packageJson.version}`}
+                </span>
+                <IconButton label="Check for updates" onClick={p.onCheckForUpdate} disabled={p.checkingForUpdate}>
+                  <RefreshCw size={13} className={cn(p.checkingForUpdate && "animate-spin")} />
+                </IconButton>
+              </div>
+              {p.updateAvailable && (
+                <Button variant="outline" className="mt-2 w-full" onClick={pick(p.onShowUpdate)}>
+                  View update
+                </Button>
+              )}
+            </div>,
+            "right-0 w-64"
+          )}
+
+          <IconButton label="Help and keyboard shortcuts" onClick={() => setHelpOpen(true)}>
+            <CircleHelp size={15} />
+          </IconButton>
+        </div>
+      </header>
+
+      {helpOpen && (
+        <Modal title="Quick guide" onClose={() => setHelpOpen(false)}>
+          <p className="mb-4 text-xs leading-relaxed text-muted">
+            Write 8086 assembly, then press Run, or Assemble to step through it from the CPU window. The Console,
+            Memory and Trace windows open from there.
           </p>
-          <div className="border-t border-[var(--app-border)] pt-3">
-            <h3 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">Keyboard shortcuts</h3>
-            <dl className="space-y-2 text-[11px] text-zinc-400">
-              <div className="flex items-center justify-between gap-4"><dt>Run</dt><dd><kbd className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">Ctrl+Enter</kbd></dd></div>
-              <div className="flex items-center justify-between gap-4"><dt>Step one instruction</dt><dd><kbd className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">F10</kbd></dd></div>
-              <div className="flex items-center justify-between gap-4"><dt>Format source</dt><dd><kbd className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">Ctrl+Alt+L</kbd></dd></div>
-              <div className="flex items-center justify-between gap-4"><dt>Save file</dt><dd><kbd className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">Ctrl+S</kbd></dd></div>
-            </dl>
-          </div>
-        </section>
-      </div>,
-      document.body
-    )}
+          <dl className="space-y-2 border-t border-line pt-3 text-xs">
+            {SHORTCUTS.map(([label, keys]) => (
+              <div key={label} className="flex items-center justify-between gap-4">
+                <dt className="text-muted">{label}</dt>
+                <dd>
+                  <Kbd>{keys}</Kbd>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Modal>
+      )}
     </>
   );
 }

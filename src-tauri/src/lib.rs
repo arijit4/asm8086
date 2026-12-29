@@ -1,4 +1,5 @@
 pub mod emulator;
+mod files;
 
 use std::sync::{Mutex, MutexGuard};
 use tauri::State;
@@ -89,8 +90,27 @@ fn emu_memory_read(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Window state reopens every window where, and at the size, the user last
+    // left it. It has to be registered here: `setup` runs after the main window
+    // already exists.
+    #[cfg(desktop)]
+    let builder = {
+        use tauri_plugin_window_state::StateFlags;
+        builder
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                    .build(),
+            )
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init())
+    };
+
+    builder
         .manage(EmulatorState::default())
+        .manage(files::GrantedPaths::default())
         .invoke_handler(tauri::generate_handler![
             emu_assemble,
             emu_snapshot,
@@ -103,8 +123,12 @@ pub fn run() {
             emu_key,
             emu_clear_screen,
             emu_set_speed,
-            emu_memory_read
+            emu_memory_read,
+            files::file_open,
+            files::file_save,
+            files::file_save_as
         ])
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             if cfg!(debug_assertions) {

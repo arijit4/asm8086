@@ -11,7 +11,7 @@ import {
 import { Decoration, EditorView, keymap, type DecorationSet } from "@codemirror/view";
 import { autocompletion, completionKeymap, type CompletionSource } from "@codemirror/autocomplete";
 import { search } from "@codemirror/search";
-import { vim } from "@replit/codemirror-vim";
+import { Vim, vim } from "@replit/codemirror-vim";
 import { ASM_COMPLETION_WORDS, asmLanguage } from "../editor/asm8086";
 
 /* current-executing-line decoration */
@@ -73,8 +73,12 @@ interface Props {
   onFormatShortcut: (source: string) => string;
   onViewReady?: (view: EditorView) => void;
   fontSize: number;
-  theme: "dark" | "light";
 }
+
+/* `:w` in Vim mode saves through the app's normal save flow. */
+Vim.defineEx("write", "w", () => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+});
 
 export default function CodeEditor({
   value,
@@ -88,7 +92,6 @@ export default function CodeEditor({
   onFormatShortcut,
   onViewReady,
   fontSize,
-  theme,
 }: Props) {
   const viewRef = useRef<EditorView | null>(null);
   const vimCompartment = useMemo(() => new Compartment(), []);
@@ -134,7 +137,7 @@ export default function CodeEditor({
           : []
       ),
       search({ top: false }),
-      asmLanguage(theme),
+      asmLanguage(),
       execLineField,
       Prec.highest(
         keymap.of([
@@ -180,7 +183,7 @@ export default function CodeEditor({
       keymap.of(completionKeymap),
       EditorView.lineWrapping,
     ],
-    [completionCompartment, completionSource, theme, vimCompartment]
+    [completionCompartment, completionSource, vimCompartment]
   );
 
   /* hot-swap vim bindings without nuking editor state / undo history */

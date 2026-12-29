@@ -26,3 +26,24 @@ export function groupBin(v: number, w = 16): string {
   const b = bin(v, w);
   return b.replace(/(\d{4})(?=\d)/g, "$1 ");
 }
+
+/** Painted by a new window before its page does; matches --app-bg in index.css. */
+export const WINDOW_BACKGROUND = { dark: "#0c0d0f", light: "#ffffff" } as const;
+
+/** Tool windows that need no emulator, so they outlive a run session. */
+export type ReferenceToolName = "ASCII" | "Calculator";
+export const REFERENCE_TOOLS: readonly string[] = ["ASCII", "Calculator"];
+
+export type ToolName = "CPU" | "Console" | "Memory" | "Trace" | ReferenceToolName;
+
+export const TOOL_TITLE: Partial<Record<ToolName, string>> = { ASCII: "ASCII chart" };
+
+export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number; minHeight: number }> = {
+  // Exactly the CPU panel's content height, so it neither scrolls nor leaves a gap.
+  CPU: { width: 440, height: 464, minHeight: 464 },
+  Console: { width: 640, height: 460, minHeight: 280 },
+  Memory: { width: 760, height: 340, minHeight: 260 },
+  Trace: { width: 1000, height: 540, minHeight: 320 },
+  ASCII: { width: 560, height: 560, minHeight: 320 },
+  Calculator: { width: 420, height: 440, minHeight: 320 },
+};

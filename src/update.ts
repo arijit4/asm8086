@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { BundleType, getBundleType } from "@tauri-apps/api/app";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import packageJson from "../package.json";
 
 export const RELEASES_URL = "https://github.com/arijit4/asm8086/releases";
 const LATEST_RELEASE_API = "https://api.github.com/repos/arijit4/asm8086/releases/latest";
+const AUTO_UPDATE_KEY = "emu8086.auto-update";
 
 export interface GitHubRelease {
   tag_name: string;
@@ -10,6 +15,12 @@ export interface GitHubRelease {
   html_url: string;
   assets: Array<{ name: string }>;
 }
+
+/**
+ * How the newer release can be had: by hand from GitHub ("manual"), or in place,
+ * waiting to be asked ("available"), then "downloading" and "ready" to install.
+ */
+export type UpdateStage = "manual" | "available" | "downloading" | "ready" | "installing";
 
 interface Version {
   major: number;
@@ -37,11 +48,45 @@ function isNewer(candidate: Version, current: Version): boolean {
   return candidate.patch > current.patch;
 }
 
-export function useUpdateCheck() {
+/** Only an installed copy can replace itself; a portable exe or the web build can't. */
+async function canSelfUpdate() {
+  if (!isTauri()) return false;
+  const type = await getBundleType();
+  return [BundleType.Nsis, BundleType.Msi, BundleType.AppImage, BundleType.App].includes(type);
+}
+
+/** `confirmRestart` resolves to `true` once it is safe to close the app. */
+export function useUpdateCheck(confirmRestart: () => Promise<boolean>) {
   const [release, setRelease] = useState<GitHubRelease | null>(null);
   const [showNotice, setShowNotice] = useState(false);
   const [checking, setChecking] = useState(false);
   const [verdict, setVerdict] = useState<string | null>(null);
+  const [stage, setStage] = useState<UpdateStage>("manual");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [autoUpdate, setAutoUpdateState] = useState(() => localStorage.getItem(AUTO_UPDATE_KEY) !== "off");
+  const autoRef = useRef(autoUpdate);
+  const updateRef = useRef<Update | null>(null);
+  const downloadedRef = useRef(false);
+  const busyRef = useRef(false);
+  const confirmRef = useRef(confirmRestart);
+  confirmRef.current = confirmRestart;
+
+  const download = useCallback(async (update: Update) => {
+    if (downloadedRef.current) return;
+    setStage("downloading");
+    setProgress(null);
+    let total = 0;
+    let received = 0;
+    await update.download((event) => {
+      if (event.event === "Started") total = event.data.contentLength ?? 0;
+      if (event.event === "Progress") {
+        received += event.data.chunkLength;
+        if (total) setProgress(Math.min(100, Math.round((received / total) * 100)));
+      }
+    });
+    downloadedRef.current = true;
+    setStage("ready");
+  }, []);
 
   const checkForUpdate = useCallback(async (openNotice = true) => {
     const currentVersion = parseVersion(packageJson.version);
@@ -49,7 +94,8 @@ export function useUpdateCheck() {
       setVerdict("Unable to determine the current version.");
       return;
     }
-
+    if (busyRef.current) return;
+    busyRef.current = true;
     setChecking(true);
     setVerdict(null);
     try {
@@ -63,30 +109,83 @@ export function useUpdateCheck() {
 
       const latest = (await response.json()) as GitHubRelease;
       const latestVersion = releaseVersion(latest);
-      if (latestVersion && isNewer(latestVersion, currentVersion)) {
-        setRelease(latest);
-        setVerdict(`Update available: ${latest.tag_name || latest.name}`);
-        if (openNotice) setShowNotice(true);
-      } else {
+      if (!latestVersion || !isNewer(latestVersion, currentVersion)) {
         setRelease(null);
         setShowNotice(false);
         setVerdict("You're up to date.");
+        return;
       }
+
+      setRelease(latest);
+      setVerdict(`Update available: ${latest.tag_name || latest.name}`);
+      try {
+        if (!updateRef.current && (await canSelfUpdate())) updateRef.current = await check();
+        const update = updateRef.current;
+        if (!update) setStage("manual");
+        else if (autoRef.current) await download(update);
+        else if (!downloadedRef.current) setStage("available");
+      } catch (error) {
+        // Such as a release published without update files: offer the download page.
+        console.warn("Unable to update in place.", error);
+        updateRef.current = null;
+        setStage("manual");
+      }
+      if (openNotice) setShowNotice(true);
     } catch (error) {
       console.warn("Unable to check for app updates.", error);
       setVerdict("Unable to check for updates.");
     } finally {
+      busyRef.current = false;
       setChecking(false);
     }
-  }, []);
+  }, [download]);
 
   useEffect(() => {
-    void checkForUpdate(true);
+    if (autoRef.current) void checkForUpdate(true);
   }, [checkForUpdate]);
 
-  const dismissRelease = useCallback(() => {
-    setShowNotice(false);
-  }, []);
+  const setAutoUpdate = useCallback((enabled: boolean) => {
+    autoRef.current = enabled;
+    setAutoUpdateState(enabled);
+    localStorage.setItem(AUTO_UPDATE_KEY, enabled ? "on" : "off");
+    if (enabled) void checkForUpdate(true);
+  }, [checkForUpdate]);
 
-  return { release, showNotice, checking, verdict, checkForUpdate, dismissRelease };
+  const install = useCallback(async () => {
+    const update = updateRef.current;
+    if (!update || busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await download(update);
+      // The unsaved-changes prompt needs the screen to itself.
+      setShowNotice(false);
+      if (!(await confirmRef.current())) return;
+      setStage("installing");
+      await update.install();
+      // Windows exits during install; elsewhere we restart ourselves.
+      await relaunch();
+    } catch (error) {
+      console.error("Unable to install the update.", error);
+      setStage("manual");
+      setVerdict("Couldn't install the update.");
+      setShowNotice(true);
+    } finally {
+      busyRef.current = false;
+    }
+  }, [download]);
+
+  return {
+    release,
+    showNotice,
+    checking,
+    verdict,
+    stage,
+    progress,
+    autoUpdate,
+    setAutoUpdate,
+    checkForUpdate,
+    install,
+    openNotice: useCallback(() => setShowNotice(true), []),
+    dismissRelease: useCallback(() => setShowNotice(false), []),
+  };
 }

@@ -14,12 +14,14 @@ import EditorArea from "./components/EditorArea";
 import { docName, isDirty, useWorkspace } from "./useWorkspace";
 import CodeEditor, { jumpToLine } from "./components/CodeEditor";
 import { formatAssembly } from "./editor/asm8086";
+import AsciiPanel from "./components/AsciiPanel";
+import CalculatorPanel from "./components/CalculatorPanel";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, EXECUTION_SPEEDS, hex, fmtCount, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
+import { cn, EXECUTION_SPEEDS, hex, fmtCount, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 
 const THEME_KEY = "emu8086.theme";
@@ -67,7 +69,8 @@ export default function App() {
   const confirmDiscardRef = useRef<() => Promise<boolean>>(async () => true);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
   const notify = (message: string, isError = false) => setToast({ message, isError });
-  const { release, showNotice, checking, verdict, checkForUpdate, dismissRelease } = useUpdateCheck();
+  const updates = useUpdateCheck(() => confirmDiscardRef.current());
+  const { release, showNotice, checking, verdict, checkForUpdate, dismissRelease } = updates;
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -109,7 +112,7 @@ export default function App() {
       url: name === "CPU"
         ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
         : `/?toolWindow=${name}&theme=${resolvedTheme}`,
-      title: name,
+      title: TOOL_TITLE[name] ?? name,
       backgroundColor: WINDOW_BACKGROUND[resolvedTheme],
       width,
       height,
@@ -144,7 +147,7 @@ export default function App() {
     }
 
     popup.document.open();
-    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${name}</title></head><body style="margin:0;background:${WINDOW_BACKGROUND[resolvedTheme]}"></body></html>`);
+    popup.document.write(`<!doctype html><html data-theme="${resolvedTheme}"><head><meta charset="utf-8"><title>${TOOL_TITLE[name] ?? name}</title></head><body style="margin:0;background:${WINDOW_BACKGROUND[resolvedTheme]}"></body></html>`);
     popup.document.close();
     document.querySelectorAll('style, link[rel="stylesheet"]').forEach((style) => {
       popup.document.head.appendChild(style.cloneNode(true));
@@ -186,21 +189,25 @@ export default function App() {
     if (remaining.length === 0) setToolsInAppMode(false);
   };
 
-  const closeAllToolWindows = async (cpuWindowIsClosing = false) => {
+  /** Ending a run keeps the reference windows; quitting closes everything. */
+  const closeAllToolWindows = async ({ cpuWindowIsClosing = false, keepReference = false } = {}) => {
+    const kept = new Map<ToolWindow, ToolWindowEntry>();
     for (const entry of toolWindowsRef.current.values()) {
-      if (cpuWindowIsClosing && entry.name === "CPU") continue;
-      if (entry.window) entry.window.close();
+      if (keepReference && REFERENCE_TOOLS.includes(entry.name)) kept.set(entry.name, entry);
+      else if (cpuWindowIsClosing && entry.name === "CPU") continue;
+      else if (entry.window) entry.window.close();
       else entry.root.remove();
     }
-    toolWindowsRef.current.clear();
-    setToolWindows([]);
-    setToolsInAppMode(false);
+    toolWindowsRef.current = kept;
+    setToolWindows(Array.from(kept.values()));
+    if (kept.size === 0) setToolsInAppMode(false);
 
     if (isTauri()) {
+      const keptLabels = ["main"];
+      if (cpuWindowIsClosing) keptLabels.push("cpu-tool");
+      if (keepReference) keptLabels.push(...REFERENCE_TOOLS.map((name) => `${name.toLowerCase()}-tool`));
       const windows = await getAllWindows();
-      await Promise.all(windows
-        .filter((child) => child.label !== "main" && !(cpuWindowIsClosing && child.label === "cpu-tool"))
-        .map((child) => child.close()));
+      await Promise.all(windows.filter((child) => !keptLabels.includes(child.label)).map((child) => child.close()));
     }
   };
 
@@ -208,7 +215,7 @@ export default function App() {
     sessionRef.current = false;
     if (endingSessionRef.current) return;
     endingSessionRef.current = true;
-    void Promise.all([machine.assemble(), closeAllToolWindows(cpuWindowIsClosing)])
+    void Promise.all([machine.assemble(), closeAllToolWindows({ cpuWindowIsClosing, keepReference: true })])
       .catch((error: unknown) => console.error("Unable to end the emulator run session.", error))
       .finally(() => { endingSessionRef.current = false; });
   };
@@ -309,7 +316,8 @@ export default function App() {
       const open = Array.from(toolWindowsRef.current.values()).filter((entry) => !entry.window || !entry.window.closed);
       if (open.length !== toolWindowsRef.current.size) {
         toolWindowsRef.current = new Map(open.map((entry) => [entry.name, entry]));
-        if (!open.some((entry) => entry.name === "CPU")) endRunSession(true);
+        const cpuClosed = toolWindows.some((entry) => entry.name === "CPU") && !open.some((entry) => entry.name === "CPU");
+        if (cpuClosed) endRunSession(true);
         else setToolWindows(open);
       }
     }, 500);
@@ -507,7 +515,13 @@ export default function App() {
         if (!(event.target as Element).closest?.(".cm-editor, input, textarea")) event.preventDefault();
       }}
     >
-      <UpdateNotice release={showNotice ? release : null} onDismiss={dismissRelease} />
+      <UpdateNotice
+        release={showNotice ? release : null}
+        stage={updates.stage}
+        progress={updates.progress}
+        onInstall={() => void updates.install()}
+        onDismiss={dismissRelease}
+      />
 
       <Header
         onNew={ws.newFile}
@@ -516,6 +530,7 @@ export default function App() {
         onSaveAs={() => void ws.saveAs()}
         onClose={() => void ws.close()}
         onSplit={ws.split}
+        onOpenTool={openToolWindow}
         examples={EXAMPLES}
         onPickExample={(example) => ws.openExample(example.title, example.code)}
         onAssemble={() => void onAssemble()}
@@ -533,6 +548,9 @@ export default function App() {
         checkingForUpdate={checking}
         updateVerdict={verdict}
         onCheckForUpdate={() => void checkForUpdate(true)}
+        onShowUpdate={updates.openNotice}
+        autoUpdate={updates.autoUpdate}
+        onAutoUpdate={updates.setAutoUpdate}
       />
 
       <main className="min-h-0 flex-1">
@@ -643,7 +661,7 @@ export default function App() {
               onStepBack={() => dispatchCpuAction("step-back")}
               onReset={() => dispatchCpuAction("reset")}
               openTools={toolWindows.reduce<Array<"Console" | "Memory" | "Trace">>((open, tool) => {
-                if (tool.name !== "CPU") open.push(tool.name);
+                if (tool.name === "Console" || tool.name === "Memory" || tool.name === "Trace") open.push(tool.name);
                 return open;
               }, [])}
               onLaunchTool={openToolWindow}
@@ -653,7 +671,9 @@ export default function App() {
             ? <ConsolePanel machine={machine} snap={snap} />
             : entry.name === "Memory"
               ? <MemoryPanel machine={machine} snap={snap} />
-              : <TracePanel machine={machine} />;
+              : entry.name === "Trace"
+                ? <TracePanel machine={machine} />
+                : entry.name === "ASCII" ? <AsciiPanel /> : <CalculatorPanel />;
         return createPortal(
           entry.inApp ? (
             <div className="in-app-tool-window flex h-full w-full flex-col bg-bg text-fg">

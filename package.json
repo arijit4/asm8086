@@ -1,7 +1,7 @@
 {
   "name": "react-vite-tailwind",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "type": "module",
   "scripts": {
     "prebuild": "node scripts/sync-version.mjs",
@@ -9,6 +9,7 @@
     "tauri": "tauri",
     "tauri:build": "tauri build && node scripts/cleanup-tauri-target.mjs",
     "dev": "vite",
+    "release:build": "node scripts/release.mjs check && tauri build --config src-tauri/tauri.release.conf.json && node scripts/release.mjs manifest",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "build": "vite build",
     "preview": "vite preview"
@@ -22,7 +23,9 @@
     "@lezer/highlight": "^1.2.5",
     "@replit/codemirror-vim": "^6.4.0",
     "@tauri-apps/api": "^2.12.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-shell": "^2.4.1",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "@uiw/react-codemirror": "^4.25.12",
     "clsx": "2.1.1",
     "lucide-react": "^1.52.0",

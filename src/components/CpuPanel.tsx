@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Binary, Flag, Gauge, Minus, Pause, Play, Plus, RotateCcw, StepBack, StepForward } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
 import { cn, fmtSpeed, hex, groupBin } from "../utils";
+import ValueDialog, { type ValueBits } from "./ValueDialog";
 
 /* Highlight a value only when it changed in the latest machine snapshot. */
 function useChanged(v: number, changeKey: number): boolean {
@@ -60,6 +61,20 @@ function Cell({
   );
 }
 
+/* A value that opens its conversions when clicked. */
+function Inspect({ name, onInspect, children }: { name: string; onInspect: (name: string) => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onInspect(name)}
+      title={`Show ${name} conversions`}
+      className="rounded px-0.5 hover:bg-accent/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+    >
+      {children}
+    </button>
+  );
+}
+
 /* ---------------- general register table ---------------- */
 
 const GP = [
@@ -69,7 +84,17 @@ const GP = [
   { name: "DX", i: 2, hi: "DH", lo: "DL" },
 ];
 
-function GeneralTable({ regs, binMode, changeKey }: { regs: number[]; binMode: boolean; changeKey: number }) {
+function GeneralTable({
+  regs,
+  binMode,
+  changeKey,
+  onInspect,
+}: {
+  regs: number[];
+  binMode: boolean;
+  changeKey: number;
+  onInspect: (name: string) => void;
+}) {
   return (
     <table className="w-full table-fixed border-collapse font-mono text-xs">
       <thead>
@@ -88,35 +113,43 @@ function GeneralTable({ regs, binMode, changeKey }: { regs: number[]; binMode: b
             <tr key={g.name} className="border-t border-line hover:bg-hover">
               <td className="py-1 text-left font-bold tracking-wider text-accent">{g.name}</td>
               <td className="whitespace-nowrap py-1 text-right">
-                <Cell
-                  value={v}
-                  mode={binMode ? "bin" : "hex"}
-                  changeKey={changeKey}
-                  suffix={binMode ? undefined : "h"}
-                />
+                <Inspect name={g.name} onInspect={onInspect}>
+                  <Cell
+                    value={v}
+                    mode={binMode ? "bin" : "hex"}
+                    changeKey={changeKey}
+                    suffix={binMode ? undefined : "h"}
+                  />
+                </Inspect>
               </td>
               <td className="whitespace-nowrap py-1 text-right">
-                <Cell value={v} mode="dec" changeKey={changeKey} className="text-muted" dim />
+                <Inspect name={g.name} onInspect={onInspect}>
+                  <Cell value={v} mode="dec" changeKey={changeKey} className="text-muted" dim />
+                </Inspect>
               </td>
               <td className="whitespace-nowrap py-1 text-right">
-                <Cell
-                  value={(v >> 8) & 0xff}
-                  w={2}
-                  mode={binMode ? "bin" : "hex"}
-                  changeKey={changeKey}
-                  className="text-muted"
-                  dim
-                />
+                <Inspect name={g.hi} onInspect={onInspect}>
+                  <Cell
+                    value={(v >> 8) & 0xff}
+                    w={2}
+                    mode={binMode ? "bin" : "hex"}
+                    changeKey={changeKey}
+                    className="text-muted"
+                    dim
+                  />
+                </Inspect>
               </td>
               <td className="whitespace-nowrap py-1 text-right">
-                <Cell
-                  value={v & 0xff}
-                  w={2}
-                  mode={binMode ? "bin" : "hex"}
-                  changeKey={changeKey}
-                  className="text-muted"
-                  dim
-                />
+                <Inspect name={g.lo} onInspect={onInspect}>
+                  <Cell
+                    value={v & 0xff}
+                    w={2}
+                    mode={binMode ? "bin" : "hex"}
+                    changeKey={changeKey}
+                    className="text-muted"
+                    dim
+                  />
+                </Inspect>
               </td>
             </tr>
           );
@@ -132,10 +165,12 @@ function PairTable({
   title,
   rows,
   changeKey,
+  onInspect,
 }: {
   title: string;
   rows: Array<{ name: string; value: number; accent?: boolean }>;
   changeKey: number;
+  onInspect: (name: string) => void;
 }) {
   return (
     <table className="w-full table-fixed border-collapse font-mono text-xs">
@@ -158,10 +193,14 @@ function PairTable({
               {r.name}
             </td>
             <td className="py-1 text-right">
-              <Cell value={r.value} mode="hex" changeKey={changeKey} suffix="h" />
+              <Inspect name={r.name} onInspect={onInspect}>
+                <Cell value={r.value} mode="hex" changeKey={changeKey} suffix="h" />
+              </Inspect>
             </td>
             <td className="py-1 text-right">
-              <Cell value={r.value} mode="dec" changeKey={changeKey} className="text-muted" dim />
+              <Inspect name={r.name} onInspect={onInspect}>
+                <Cell value={r.value} mode="dec" changeKey={changeKey} className="text-muted" dim />
+              </Inspect>
             </td>
           </tr>
         ))}
@@ -184,7 +223,7 @@ const FLAG_DEFS: Array<{ name: string; bit: number; full: string }> = [
   { name: "CF", bit: 0, full: "Carry Flag" },
 ];
 
-function FlagTable({ flags, changeKey }: { flags: number; changeKey: number }) {
+function FlagTable({ flags, changeKey, onInspect }: { flags: number; changeKey: number; onInspect: (name: string) => void }) {
   return (
     <table className="cpu-flags w-full table-fixed border-collapse text-center font-mono">
       <thead>
@@ -209,7 +248,7 @@ function FlagTable({ flags, changeKey }: { flags: number; changeKey: number }) {
         <tr>
           {FLAG_DEFS.map((f) => {
             const on = (flags >> f.bit) & 1;
-            return <FlagCell key={f.name} on={on} changeKey={changeKey} />;
+            return <FlagCell key={f.name} name={f.name} on={on} changeKey={changeKey} onInspect={onInspect} />;
           })}
         </tr>
       </tbody>
@@ -217,7 +256,17 @@ function FlagTable({ flags, changeKey }: { flags: number; changeKey: number }) {
   );
 }
 
-function FlagCell({ on, changeKey }: { on: number; changeKey: number }) {
+function FlagCell({
+  name,
+  on,
+  changeKey,
+  onInspect,
+}: {
+  name: string;
+  on: number;
+  changeKey: number;
+  onInspect: (name: string) => void;
+}) {
   const changed = useChanged(on, changeKey);
   return (
     <td
@@ -226,15 +275,17 @@ function FlagCell({ on, changeKey }: { on: number; changeKey: number }) {
         on ? "border-accent/40 bg-accent/10" : "bg-bg"
       )}
     >
-      <span
-        key={on}
-        className={cn(
-          on ? "text-accent" : "text-faint",
-          changed && "cell-flash"
-        )}
-      >
-        {on}
-      </span>
+      <Inspect name={name} onInspect={onInspect}>
+        <span
+          key={on}
+          className={cn(
+            on ? "text-accent" : "text-faint",
+            changed && "cell-flash"
+          )}
+        >
+          {on}
+        </span>
+      </Inspect>
     </td>
   );
 }
@@ -269,11 +320,30 @@ export default function CpuPanel({
   launchingTool?: "Console" | "Memory" | "Trace" | null;
 }) {
   const [binMode, setBinMode] = useState(false);
+  /** Name of the value shown in the dialog; it follows the CPU while open. */
+  const [inspected, setInspected] = useState<string | null>(null);
   const r = snap.regs; // AX CX DX BX SP BP SI DI
   const s = snap.segs; // ES CS SS DS
   const changeKey = snap.cycles;
   const running = snap.status === "running";
   const waiting = snap.status === "waiting";
+
+  const valueOf = (name: string): { value: number; bits: ValueBits } => {
+    const general = GP.find((g) => g.name === name || g.hi === name || g.lo === name);
+    if (general) {
+      const word = r[general.i];
+      if (name === general.name) return { value: word, bits: 16 };
+      return { value: name === general.hi ? (word >> 8) & 0xff : word & 0xff, bits: 8 };
+    }
+    const flag = FLAG_DEFS.find((f) => f.name === name);
+    if (flag) return { value: (snap.flags >> flag.bit) & 1, bits: 1 };
+    const words: Record<string, number> = {
+      ES: s[0], CS: s[1], SS: s[2], DS: s[3],
+      SP: r[4], BP: r[5], SI: r[6], DI: r[7],
+      IP: snap.ipAddr, FLAGS: snap.flags,
+    };
+    return { value: words[name], bits: 16 };
+  };
 
   return (
     <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
@@ -380,7 +450,7 @@ export default function CpuPanel({
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2">
         {/* general registers */}
-        <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} />
+        <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} onInspect={setInspected} />
 
         {/* segments + pointers side by side */}
         <div className="flex gap-3 border-t border-line pt-1.5">
@@ -388,6 +458,7 @@ export default function CpuPanel({
             <PairTable
               title="Seg"
               changeKey={changeKey}
+              onInspect={setInspected}
               rows={[
                 { name: "CS", value: s[1] },
                 { name: "DS", value: s[3], accent: true },
@@ -401,6 +472,7 @@ export default function CpuPanel({
             <PairTable
               title="Ptr"
               changeKey={changeKey}
+              onInspect={setInspected}
               rows={[
                 { name: "IP", value: snap.ipAddr, accent: true },
                 { name: "SP", value: r[4] },
@@ -418,10 +490,12 @@ export default function CpuPanel({
             <Flag size={8} />
             Flags
             <span className="ml-auto font-mono font-medium normal-case tracking-normal text-faint">
-              {hex(snap.flags, 4)}h
+              <Inspect name="FLAGS" onInspect={setInspected}>
+                {hex(snap.flags, 4)}h
+              </Inspect>
             </span>
           </p>
-          <FlagTable flags={snap.flags} changeKey={changeKey} />
+          <FlagTable flags={snap.flags} changeKey={changeKey} onInspect={setInspected} />
         </div>
       </div>
 
@@ -445,6 +519,8 @@ export default function CpuPanel({
           );
         })}
       </footer>
+
+      {inspected && <ValueDialog label={inspected} {...valueOf(inspected)} onClose={() => setInspected(null)} />}
     </section>
   );
 }

@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
-  Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, X,
+  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderOpen, Hammer, Minus, Monitor, Moon,
+  Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, Table2, Wrench, X,
 } from "lucide-react";
 import packageJson from "../../package.json";
 import type { Example } from "../examples";
-import { cn } from "../utils";
+import { cn, type ReferenceToolName } from "../utils";
 import { Button, IconButton, Kbd, Logo, Modal } from "./ui";
 
 export type Theme = "dark" | "light" | "system";
@@ -18,6 +18,7 @@ interface Props {
   onSaveAs: () => void;
   onClose: () => void;
   onSplit: (direction: "row" | "column") => void;
+  onOpenTool: (name: ReferenceToolName) => void;
   examples: Example[];
   onPickExample: (example: Example) => void;
   onAssemble: () => void;
@@ -35,9 +36,12 @@ interface Props {
   checkingForUpdate: boolean;
   updateVerdict: string | null;
   onCheckForUpdate: () => void;
+  onShowUpdate: () => void;
+  autoUpdate: boolean;
+  onAutoUpdate: (enabled: boolean) => void;
 }
 
-type MenuName = "file" | "examples" | "settings";
+type MenuName = "file" | "examples" | "tools" | "settings";
 
 const SHORTCUTS: Array<[string, string]> = [
   ["Run", "Ctrl+Enter"],
@@ -175,6 +179,16 @@ export default function Header(p: Props) {
           "left-0 w-72"
         )}
 
+        {dropdown(
+          "tools",
+          menuButton("tools", "Tools", <Wrench size={14} />),
+          <div role="menu">
+            <MenuItem icon={<Table2 size={14} />} label="ASCII chart" onClick={pick(() => p.onOpenTool("ASCII"))} />
+            <MenuItem icon={<Calculator size={14} />} label="Calculator" onClick={pick(() => p.onOpenTool("Calculator"))} />
+          </div>,
+          "left-0 w-44"
+        )}
+
         <div className="ml-auto flex items-center gap-1">
           <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window">
             <Hammer size={13} />
@@ -227,6 +241,7 @@ export default function Header(p: Props) {
               <Toggle label="Code completion" checked={p.completionOn} onChange={p.onCompletion} />
 
               <div className="-mx-2 my-2 border-t border-line" />
+              {isTauri() && <Toggle label="Auto-update" checked={p.autoUpdate} onChange={p.onAutoUpdate} />}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] text-muted" role="status">
                   {p.updateVerdict ?? `Version ${packageJson.version}`}
@@ -235,6 +250,11 @@ export default function Header(p: Props) {
                   <RefreshCw size={13} className={cn(p.checkingForUpdate && "animate-spin")} />
                 </IconButton>
               </div>
+              {p.updateAvailable && (
+                <Button variant="outline" className="mt-2 w-full" onClick={pick(p.onShowUpdate)}>
+                  View update
+                </Button>
+              )}
             </div>,
             "right-0 w-64"
           )}

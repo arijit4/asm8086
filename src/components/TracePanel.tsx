@@ -1,9 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
-import { cp437Char } from "../cp437";
+import ValueDialog, { formatValue } from "./ValueDialog";
 import type { Machine, TraceEntry } from "../emulator/machine";
 import { highlightAssemblyLine } from "../editor/asm8086";
-import { hex } from "../utils";
 
 type Metric = {
   id: string;
@@ -53,32 +52,6 @@ const DEFAULT_METRICS = METRICS
   .map((metric) => metric.id);
 const METRIC_GROUPS: Metric["group"][] = ["Registers", "Register bytes", "Segments & IP", "Flags"];
 const STORAGE_KEY = "emu8086.trace-columns";
-const ASCII_CONTROLS: Record<number, string> = {
-  0: "NUL", 1: "SOH", 2: "STX", 3: "ETX", 4: "EOT", 5: "ENQ", 6: "ACK", 7: "BEL",
-  8: "BS", 9: "TAB", 10: "LF", 11: "VT", 12: "FF", 13: "CR", 14: "SO", 15: "SI",
-  16: "DLE", 17: "DC1", 18: "DC2", 19: "DC3", 20: "DC4", 21: "NAK", 22: "SYN",
-  23: "ETB", 24: "CAN", 25: "EM", 26: "SUB", 27: "ESC", 28: "FS", 29: "GS",
-  30: "RS", 31: "US", 127: "DEL",
-};
-
-function asciiByte(value: number): { text: string; printable: boolean } {
-  if (value >= 32 && value <= 126) {
-    const character = String.fromCharCode(value);
-    return {
-      text: `'${character === "'" ? "\\'" : character === "\\" ? "\\\\" : character}'`,
-      printable: true,
-    };
-  }
-  if (value >= 128 && value < 255) return { text: `'${cp437Char(value)}'`, printable: true };
-  const control = ASCII_CONTROLS[value];
-  return { text: control ?? `0x${hex(value, 2)}`, printable: false };
-}
-
-function formatBinary(value: number, bits: Metric["bits"]): string {
-  const binary = value.toString(2).padStart(bits, "0");
-  return binary.match(/.{1,8}/g)?.join(" ") ?? binary;
-}
-
 function loadMetrics(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
@@ -133,15 +106,6 @@ export default function TracePanel({ machine }: { machine: Machine }) {
     pointerCleanup.current?.();
     if (movedTimer.current !== null) window.clearTimeout(movedTimer.current);
   }, []);
-
-  useEffect(() => {
-    if (!selectedValue) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedValue(null);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [selectedValue]);
 
   useLayoutEffect(() => {
     const viewport = traceViewport.current;
@@ -262,10 +226,7 @@ export default function TracePanel({ machine }: { machine: Machine }) {
   };
 
   const rows = initial ? [initial, ...entries] : entries;
-  const renderValue = (entry: TraceEntry, metric: Metric) => {
-    const value = metric.value(entry);
-    return metric.bits === 1 ? String(value) : `${hex(value, metric.bits === 8 ? 2 : 4)}h`;
-  };
+  const renderValue = (entry: TraceEntry, metric: Metric) => formatValue(metric.value(entry), metric.bits);
   const updateAutoScroll = () => {
     const viewport = traceViewport.current;
     if (viewport) {
@@ -429,86 +390,27 @@ export default function TracePanel({ machine }: { machine: Machine }) {
         )}
       </div>
       {selectedValue && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-bg p-4"
-          onClick={() => setSelectedValue(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="trace-value-title"
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-lg border border-line bg-surface p-4 shadow-2xl"
-          >
-            <header className="mb-3 flex items-start gap-3">
-              <div className="mr-auto min-w-0">
-                <h2 id="trace-value-title" className="font-mono text-[12px] font-bold text-fg">
-                  {selectedValue.metric.label} value
-                </h2>
-                <p className="mt-1 font-mono text-[11px] text-muted">
-                  Execution #{selectedValue.executionNumber ?? "—"}
-                  <span className="mx-1.5 text-faint">·</span>
-                  Line {selectedValue.entry.line ?? "—"}
-                </p>
-                <p className="mt-1 truncate font-mono text-[10px] text-muted">
-                  {selectedValue.entry.line === null
-                    ? selectedValue.entry.instruction
-                    : <AssemblyText line={selectedValue.entry.instruction} />}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedValue(null)}
-                aria-label="Close value details"
-                className="grid h-6 w-6 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-fg"
-              >
-                <X size={13} />
-              </button>
-            </header>
-            <div className="mb-3 rounded border border-line bg-bg px-3 py-2 font-mono text-[11px] text-accent">
-              {selectedValue.metric.label} = {renderValue(selectedValue.entry, selectedValue.metric)}
-            </div>
-            <div className="grid gap-2 font-mono text-[10px]">
-              <div className="rounded border border-line px-3 py-2">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-faint">Binary</div>
-                <div className="break-all text-fg">
-                  0b{formatBinary(selectedValue.metric.value(selectedValue.entry), selectedValue.metric.bits)}
-                </div>
-              </div>
-              <div className="rounded border border-line px-3 py-2">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-faint">Decimal</div>
-                <div className="text-fg">{selectedValue.metric.value(selectedValue.entry)}</div>
-              </div>
-              <div className="rounded border border-line px-3 py-2">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-faint">ASCII</div>
-                {selectedValue.metric.bits !== 16 ? (
-                  <AsciiValue value={selectedValue.metric.value(selectedValue.entry)} />
-                ) : (
-                  <div className="space-y-1 text-fg">
-                    <AsciiValue label="Low byte" value={selectedValue.metric.value(selectedValue.entry) & 0xff} />
-                    <AsciiValue label="High byte" value={(selectedValue.metric.value(selectedValue.entry) >> 8) & 0xff} />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <ValueDialog
+          label={selectedValue.metric.label}
+          value={selectedValue.metric.value(selectedValue.entry)}
+          bits={selectedValue.metric.bits}
+          onClose={() => setSelectedValue(null)}
+          details={
+            <>
+              <p className="mt-1 font-mono text-[11px] text-muted">
+                Execution #{selectedValue.executionNumber ?? "—"}
+                <span className="mx-1.5 text-faint">·</span>
+                Line {selectedValue.entry.line ?? "—"}
+              </p>
+              <p className="mt-1 truncate font-mono text-[10px] text-muted">
+                {selectedValue.entry.line === null
+                  ? selectedValue.entry.instruction
+                  : <AssemblyText line={selectedValue.entry.instruction} />}
+              </p>
+            </>
+          }
+        />
       )}
     </section>
-  );
-}
-
-function AsciiValue({ label, value }: { label?: string; value: number }) {
-  const character = asciiByte(value);
-  return (
-    <div className="flex items-center gap-2 text-fg">
-      {label && <span className="text-muted">{label}:</span>}
-      <span>{character.text}</span>
-      {!character.printable && (
-        <span className="rounded-full border border-warn/40 bg-warn/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-warn">
-          Non-printable
-        </span>
-      )}
-    </div>
   );
 }

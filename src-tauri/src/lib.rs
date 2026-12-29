@@ -92,16 +92,20 @@ fn emu_memory_read(
 pub fn run() {
     let builder = tauri::Builder::default();
 
-    // Reopens every window where, and at the size, the user last left it. It has
-    // to be registered here: `setup` runs after the main window already exists.
+    // Window state reopens every window where, and at the size, the user last
+    // left it. It has to be registered here: `setup` runs after the main window
+    // already exists.
     #[cfg(desktop)]
     let builder = {
         use tauri_plugin_window_state::StateFlags;
-        builder.plugin(
-            tauri_plugin_window_state::Builder::default()
-                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
-                .build(),
-        )
+        builder
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                    .build(),
+            )
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init())
     };
 
     builder

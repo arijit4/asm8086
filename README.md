@@ -43,3 +43,20 @@ The emulator core is implemented in Rust under `src-tauri/src/emulator/`: assemb
 ## Building
 
 Run `npm run tauri:build` to build the app and then remove Rust build caches. The generated installers in `src-tauri/target/release/bundle/` are preserved.
+
+## Releasing updates
+
+Installed copies update themselves from the latest GitHub release. Updates must be signed, so set up a key once:
+
+1. Run `npx tauri signer generate -w "$HOME/.tauri/asm8086.key"` and choose a password.
+2. Paste the contents of `asm8086.key.pub` into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+
+Keep the private key and its password backed up and out of the repository. Without them, installed copies can't be updated.
+
+For each release, raise `version` in `package.json`, then run this and type your key password:
+
+```powershell
+.\scripts\release.ps1
+```
+
+Create the GitHub release with the tag `v<version>` and attach the `-setup.exe`, the `.msi` and `latest.json` from `src-tauri/target/release/bundle/`. The portable exe does not update itself; it links to the release page.

@@ -7,7 +7,9 @@
     "cpu-tool",
     "console-tool",
     "memory-tool",
-    "trace-tool"
+    "trace-tool",
+    "ascii-tool",
+    "calculator-tool"
   ],
   "permissions": [
     "core:default",

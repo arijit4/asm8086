@@ -275,7 +275,7 @@ impl CPU {
         }
         if self.ip >= program.instructions.len() {
             self.halted = true;
-            io.system_message("[emu8086] instruction pointer left the program — halted");
+            io.system_message("[asm8086] instruction pointer left the program — halted");
             return Ok(());
         }
         let ins = program.instructions[self.ip].clone();
@@ -616,7 +616,7 @@ impl CPU {
             "NOP" => {}
             "HLT" => {
                 self.halted = true;
-                io.system_message("[emu8086] HLT — processor halted");
+                io.system_message("[asm8086] HLT — processor halted");
             }
             "CLC" => self.set_flag(CF, false),
             "STC" => self.set_flag(CF, true),
@@ -679,7 +679,7 @@ impl CPU {
             "IN" => {
                 self.require_ops(ins, 2)?;
                 io.system_message(&format!(
-                    "[emu8086] IN from port {} is not supported by the emulator",
+                    "[asm8086] IN from port {} is not supported by the emulator",
                     self.read_op(&ins.ops[1], 16)?
                 ));
                 self.write_op(&ins.ops[0], 0xff, size?)?;
@@ -687,7 +687,7 @@ impl CPU {
             "OUT" => {
                 self.require_ops(ins, 2)?;
                 io.system_message(&format!(
-                    "[emu8086] OUT to port {} — ignored is not supported by the emulator",
+                    "[asm8086] OUT to port {} — ignored is not supported by the emulator",
                     self.read_op(&ins.ops[0], 16)?
                 ));
             }
@@ -1101,15 +1101,15 @@ impl CPU {
             0x21 => return self.dos(io),
             0x20 => {
                 self.halted = true;
-                io.system_message("[emu8086] INT 20h — program terminated");
+                io.system_message("[asm8086] INT 20h — program terminated");
             }
             0x10 => self.video(io),
             0x16 => self.keyboard(io)?,
             0x03 => io.system_message(&format!(
-                "[emu8086] breakpoint (INT 3) at CS:{:X}",
+                "[asm8086] breakpoint (INT 3) at CS:{:X}",
                 self.ip + EMU.code_base as usize
             )),
-            n => io.system_message(&format!("[emu8086] INT {n:02X}h is not emulated — ignored")),
+            n => io.system_message(&format!("[asm8086] INT {n:02X}h is not emulated — ignored")),
         }
         Ok(())
     }
@@ -1163,7 +1163,7 @@ impl CPU {
                 }
                 if !terminated {
                     io.system_message(
-                        "[emu8086] AH=09h: string not terminated with '$' — stopped early",
+                        "[asm8086] AH=09h: string not terminated with '$' — stopped early",
                     );
                 }
                 io.write_string(&output);
@@ -1223,13 +1223,13 @@ impl CPU {
             0x4c => {
                 self.halted = true;
                 io.system_message(&format!(
-                    "[emu8086] program exited — return code {} ({} instructions)",
+                    "[asm8086] program exited — return code {} ({} instructions)",
                     self.get_reg8(0),
                     self.cycles
                 ));
             }
             _ => io.system_message(&format!(
-                "[emu8086] DOS function AH={ah:02X}h is not supported — ignored"
+                "[asm8086] DOS function AH={ah:02X}h is not supported — ignored"
             )),
         }
         Ok(())
@@ -1252,7 +1252,7 @@ impl CPU {
             }
             0x0a | 0x0e => io.write_char(self.get_reg8(0)),
             ah => io.system_message(&format!(
-                "[emu8086] BIOS video function AH={ah:02X}h is not supported — ignored"
+                "[asm8086] BIOS video function AH={ah:02X}h is not supported — ignored"
             )),
         }
     }
@@ -1277,7 +1277,7 @@ impl CPU {
                 }
             }
             ah => io.system_message(&format!(
-                "[emu8086] BIOS keyboard function AH={ah:02X}h is not supported — ignored"
+                "[asm8086] BIOS keyboard function AH={ah:02X}h is not supported — ignored"
             )),
         }
         Ok(())

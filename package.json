@@ -1,7 +1,7 @@
 {
   "name": "react-vite-tailwind",
   "private": true,
-  "version": "2.2.1",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "prebuild": "node scripts/sync-version.mjs",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
+    "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.12.4",
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",

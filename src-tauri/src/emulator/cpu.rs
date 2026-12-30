@@ -1,3 +1,4 @@
+use crate::emulator::alu::AluOp;
 use crate::emulator::assembler::{EMU, Instruction, Operand, Program};
 use chrono::{Datelike, Local, Timelike};
 use serde::Serialize;
@@ -105,10 +106,14 @@ pub struct CPU {
     pub halted: bool,
     pub cycles: u64,
     pub writes: Vec<usize>,
+    /// Address of the newest write since reset, however long ago it was.
+    pub last_write: Option<usize>,
     pub line_ready: bool,
     pub recording: bool,
     /// Flattened address/value pairs, matching the interpreter's undo journal.
     pub undo_log: Vec<usize>,
+    /// The latest arithmetic or logic operation since reset.
+    pub alu: Option<AluOp>,
     pub program: Option<Program>,
     next_ip: usize,
     branched: bool,
@@ -131,9 +136,11 @@ impl CPU {
             halted: false,
             cycles: 0,
             writes: Vec::new(),
+            last_write: None,
             line_ready: false,
             recording: false,
             undo_log: Vec::new(),
+            alu: None,
             program: None,
             next_ip: 0,
             branched: false,
@@ -154,9 +161,19 @@ impl CPU {
             *byte = ((i * 73 + 41) & 0xff) as u8;
         }
         self.writes.clear();
+        self.last_write = None;
         self.line_ready = false;
         self.undo_log.clear();
-        let base = EMU.data_seg_value as usize * 16;
+        self.alu = None;
+        if program.flat {
+            // As in a .com file: one segment, and a `RET` from the top level exits.
+            self.s = [EMU.cs_init; 4];
+            self.r[4] = 0xfffe;
+            let top = self.phys(EMU.cs_init, 0xfffe);
+            self.mem[top] = 0xff;
+            self.mem[top + 1] = 0xff;
+        }
+        let base = program.data_segment() as usize * 16;
         for (i, byte) in program.data.iter().enumerate() {
             if base + i >= self.mem.len() {
                 break;
@@ -222,6 +239,7 @@ impl CPU {
             self.undo_log.push(self.mem[address] as usize);
         }
         self.mem[address] = value;
+        self.last_write = Some(address);
         if self.writes.len() < WRITE_LIMIT {
             self.writes.push(address);
         }
@@ -261,10 +279,6 @@ impl CPU {
         }
     }
 
-    pub fn drain_writes(&mut self) -> Vec<usize> {
-        std::mem::take(&mut self.writes)
-    }
-
     pub fn step(&mut self, io: &mut dyn IoBridge) -> Result<(), CpuError> {
         let program = self
             .program
@@ -282,7 +296,11 @@ impl CPU {
         self.next_ip = self.ip + 1;
         self.branched = false;
         self.cycles += 1;
+        let alu = self.alu_before(&ins);
         self.exec(&ins, io)?;
+        if let Some(record) = alu {
+            self.alu_after(&ins, record);
+        }
         self.ip = if self.branched {
             self.next_ip
         } else {
@@ -332,7 +350,7 @@ impl CPU {
         result
     }
 
-    fn operand_size(&self, ins: &Instruction) -> Result<u8, CpuError> {
+    pub(super) fn operand_size(&self, ins: &Instruction) -> Result<u8, CpuError> {
         let first = ins.ops.first();
         let second = ins.ops.get(1);
         if let Some(Operand::Reg { size, .. }) = first {
@@ -364,7 +382,7 @@ impl CPU {
         ))
     }
 
-    fn read_op(&self, operand: &Operand, size: u8) -> Result<u16, CpuError> {
+    pub(super) fn read_op(&self, operand: &Operand, size: u8) -> Result<u16, CpuError> {
         match operand {
             Operand::Reg { idx, size } => Ok(if *size as u8 == 8 {
                 self.get_reg8(*idx as usize) as u16
@@ -627,6 +645,9 @@ impl CPU {
             "STI" => self.set_flag(IF, true),
             "RET" => {
                 let target = self.pop16() as usize;
+                if target == 0xffff {
+                    self.halted = true;
+                }
                 if !ins.ops.is_empty() {
                     self.r[4] = self.r[4].wrapping_add(self.read_op(&ins.ops[0], 16)?);
                 }
@@ -1049,7 +1070,9 @@ impl CPU {
                 } else {
                     self.rd16(dst) as u32
                 };
+                let before = self.f;
                 self.sub_flags(a, b, 0, size);
+                self.alu_compare(ins, a, b, size, before);
                 self.r[7] = self.r[7].wrapping_add(delta as u16);
             } else if op.starts_with("CMPS") {
                 let a = if size == 8 {
@@ -1062,7 +1085,9 @@ impl CPU {
                 } else {
                     self.rd16(dst) as u32
                 };
+                let before = self.f;
                 self.sub_flags(a, b, 0, size);
+                self.alu_compare(ins, a, b, size, before);
                 self.r[6] = self.r[6].wrapping_add(delta as u16);
                 self.r[7] = self.r[7].wrapping_add(delta as u16);
             }

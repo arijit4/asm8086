@@ -1,5 +1,6 @@
 pub mod emulator;
 mod files;
+mod webview;
 
 use std::sync::{Mutex, MutexGuard};
 use tauri::State;
@@ -90,7 +91,8 @@ fn emu_memory_read(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        .plugin(webview::native());
 
     // Window state reopens every window where, and at the size, the user last
     // left it. It has to be registered here: `setup` runs after the main window
@@ -126,6 +128,8 @@ pub fn run() {
             emu_memory_read,
             files::file_open,
             files::folder_open,
+            files::folder_scan,
+            files::file_read,
             files::file_save,
             files::file_save_as
         ])

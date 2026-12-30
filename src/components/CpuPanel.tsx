@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Binary, Flag, Gauge, Minus, Pause, Play, Plus, RotateCcw, StepBack, StepForward } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
-import { cn, fmtSpeed, hex, groupBin } from "../utils";
+import { showContextMenu } from "../contextMenu";
+import { cn, CPU_TOOLS, fmtSpeed, hex, groupBin, type CpuToolName } from "../utils";
 import ValueDialog, { type ValueBits } from "./ValueDialog";
 
 /* Highlight a value only when it changed in the latest machine snapshot. */
@@ -315,9 +316,9 @@ export default function CpuPanel({
   speeds: number[];
   speedIdx: number;
   onSpeedIdx: (index: number) => void;
-  openTools?: Array<"Console" | "Memory" | "Trace">;
-  onLaunchTool?: (tool: "Console" | "Memory" | "Trace") => void;
-  launchingTool?: "Console" | "Memory" | "Trace" | null;
+  openTools?: CpuToolName[];
+  onLaunchTool?: (tool: CpuToolName) => void;
+  launchingTool?: CpuToolName | null;
 }) {
   const [binMode, setBinMode] = useState(false);
   /** Name of the value shown in the dialog; it follows the CPU while open. */
@@ -346,7 +347,22 @@ export default function CpuPanel({
   };
 
   return (
-    <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+    <section
+      onContextMenu={(event) =>
+        showContextMenu(event, [
+          running
+            ? { text: "Pause", enabled: !!onPause, action: () => onPause?.() }
+            : { text: "Run", enabled: !waiting, action: () => onRun?.() },
+          { text: "Step", enabled: !!onStep && !running && !waiting, action: () => onStep?.() },
+          { text: "Step back", enabled: !!onStepBack && snap.canStepBack, action: () => onStepBack?.() },
+          { text: "Reset", enabled: !!onReset, action: () => onReset?.() },
+          "separator",
+          { text: "Show binary", enabled: !binMode, action: () => setBinMode(true) },
+          { text: "Show hexadecimal", enabled: binMode, action: () => setBinMode(false) },
+        ])
+      }
+      className="flex h-full w-full min-h-0 flex-col overflow-hidden"
+    >
       <header className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
         {running ? (
           <button
@@ -503,7 +519,7 @@ export default function CpuPanel({
         <span className="mr-auto text-[11px] font-medium text-muted">
           Windows
         </span>
-        {(["Console", "Memory", "Trace"] as const).map((tool) => {
+        {CPU_TOOLS.map((tool) => {
           const isOpen = openTools.includes(tool);
           return (
             <button

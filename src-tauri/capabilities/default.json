@@ -8,6 +8,8 @@
     "console-tool",
     "memory-tool",
     "trace-tool",
+    "stack-tool",
+    "alu-tool",
     "ascii-tool",
     "calculator-tool"
   ],

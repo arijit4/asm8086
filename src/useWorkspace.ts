@@ -1,5 +1,14 @@
 import { useRef, useState } from "react";
-import { openDocument, openFolder as pickFolder, saveDocument, saveDocumentAs, type DocFile } from "./files";
+import {
+  openDocument,
+  openFolder as pickFolder,
+  readDocument,
+  readDropped,
+  saveDocument,
+  saveDocumentAs,
+  type DocFile,
+  type FolderTree,
+} from "./files";
 import { removePane, resizeSplit, splitPane, type LayoutNode, type SplitDirection } from "./layout";
 
 export type Choice = "save" | "discard" | "cancel";
@@ -129,24 +138,41 @@ export function useWorkspace({
     }
   };
 
-  const openFolder = async () => {
+  /** Opens a file from the folder tree, or brings its tab forward. */
+  const openPath = async (path: string) => {
+    const open = () => ref.current.docs.find((doc) => doc.file?.path === path);
+    const existing = open();
+    if (existing) return activate(existing.id);
+    try {
+      const { content, file } = await readDocument(path);
+      // A second click may have opened it while this one was reading.
+      const added = open();
+      if (added) activate(added.id);
+      else addDoc(content, { file });
+    } catch (error) {
+      console.error("Unable to open the file.", error);
+      notify(`Couldn't open the file. ${String(error)}`, true);
+    }
+  };
+
+  const openDropped = async (data: DataTransfer) => {
+    const { docs, skipped } = await readDropped(data);
+    for (const { content, file } of docs) {
+      const existing = ref.current.docs.find(
+        (doc) => doc.file && !doc.file.path && doc.file.name === file.name && doc.saved === content
+      );
+      if (existing) activate(existing.id);
+      else addDoc(content, { file });
+    }
+    if (skipped.length) notify(`Only .asm, .inc and .txt files can be opened: ${skipped.join(", ")}`, true);
+  };
+
+  /** Lets the user pick a folder; its files open from the tree, one at a time. */
+  const openFolder = async (): Promise<FolderTree | undefined> => {
     if (busyRef.current) return;
     busyRef.current = true;
     try {
-      const folder = await pickFolder();
-      if (!folder) return;
-      let first: number | undefined;
-      for (const { content, file } of folder.docs) {
-        const existing = ref.current.docs.find((doc) => doc.file?.path === file.path);
-        if (existing) activate(existing.id);
-        else addDoc(content, { file });
-        first ??= activeId();
-      }
-      if (first !== undefined) activate(first);
-
-      const count = folder.docs.length;
-      if (folder.failed.length) notify(`Couldn't read ${folder.failed.join(", ")}`, true);
-      else notify(count ? `Opened ${count} file${count === 1 ? "" : "s"} from ${folder.name}` : `No .asm files in ${folder.name}`);
+      return (await pickFolder()) ?? undefined;
     } catch (error) {
       console.error("Unable to open the folder.", error);
       notify(`Couldn't open the folder. ${String(error)}`, true);
@@ -365,6 +391,8 @@ export function useWorkspace({
     newFile,
     openFile,
     openFolder,
+    openPath,
+    openDropped,
     openExample,
     edit,
     save: (id = activeId()) => write(id, false),

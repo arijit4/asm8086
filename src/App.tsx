@@ -5,23 +5,29 @@ import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditorView } from "@codemirror/view";
-import { AlertTriangle, X } from "lucide-react";
+import { openSearchPanel } from "@codemirror/search";
+import { AlertTriangle, PanelLeft, X } from "lucide-react";
 import { Machine, type Snapshot } from "./emulator/machine";
 import { EXAMPLES } from "./examples";
 import Header, { type Theme } from "./components/Header";
 import { Button, IconButton, Modal } from "./components/ui";
 import EditorArea from "./components/EditorArea";
+import FileTree from "./components/FileTree";
+import { scanFolder, type FolderTree } from "./files";
+import { showContextMenu } from "./contextMenu";
 import { docName, isDirty, useWorkspace } from "./useWorkspace";
 import CodeEditor, { jumpToLine } from "./components/CodeEditor";
 import { formatAssembly } from "./editor/asm8086";
 import AsciiPanel from "./components/AsciiPanel";
+import AluPanel from "./components/AluPanel";
+import StackPanel from "./components/StackPanel";
 import CalculatorPanel from "./components/CalculatorPanel";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, EXECUTION_SPEEDS, hex, fmtCount, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
+import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 
 const THEME_KEY = "emu8086.theme";
@@ -67,6 +73,8 @@ export default function App() {
   const sessionRef = useRef(false);
   const dirtyRef = useRef(false);
   const confirmDiscardRef = useRef<() => Promise<boolean>>(async () => true);
+  const [folder, setFolder] = useState<FolderTree | null>(null);
+  const [treeOpen, setTreeOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
   const notify = (message: string, isError = false) => setToast({ message, isError });
   const updates = useUpdateCheck(() => confirmDiscardRef.current());
@@ -134,7 +142,7 @@ export default function App() {
     }
 
     const { width, height } = TOOL_WINDOW_SIZE[name];
-    const popup = window.open("", `emu8086-${name.toLowerCase()}`, `popup=yes,width=${width},height=${height},resizable=yes`);
+    const popup = window.open("", `asm8086-${name.toLowerCase()}`, `popup=yes,width=${width},height=${height},resizable=yes`);
     if (!popup) {
       const root = document.createElement("div");
       const offset = toolWindowsRef.current.size * 28;
@@ -347,6 +355,57 @@ export default function App() {
   const wsRef = useRef(ws);
   wsRef.current = ws;
 
+  const openFolder = async () => {
+    const opened = await ws.openFolder();
+    if (!opened) return;
+    setFolder(opened);
+    setTreeOpen(true);
+  };
+  const openFolderRef = useRef(openFolder);
+  openFolderRef.current = openFolder;
+
+  const refreshFolder = async (path: string) => {
+    try {
+      const tree = await scanFolder(path);
+      setFolder((current) => (current?.path === path ? { ...current, tree } : current));
+    } catch (error) {
+      console.warn("Unable to list the folder.", error);
+    }
+  };
+
+  // Files may have been added or removed while another program was in front.
+  useEffect(() => {
+    if (!folder) return;
+    const refresh = () => void refreshFolder(folder.path);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [folder?.path]);
+
+  useEffect(() => {
+    // Captured, so the editor never inserts a dropped file's text into itself.
+    const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!document.querySelector('[role="dialog"]')) void wsRef.current.openDropped(event.dataTransfer!);
+    };
+    window.addEventListener("dragenter", onDragOver, true);
+    window.addEventListener("dragover", onDragOver, true);
+    window.addEventListener("drop", onDrop, true);
+    return () => {
+      window.removeEventListener("dragenter", onDragOver, true);
+      window.removeEventListener("dragover", onDragOver, true);
+      window.removeEventListener("drop", onDrop, true);
+    };
+  }, []);
+
   const loadProgram = (id: number) => {
     programRef.current = id;
     setProgramId(id);
@@ -389,14 +448,20 @@ export default function App() {
       const actions = wsRef.current;
       let action: (() => unknown) | null = null;
       if (key === "s") action = () => (event.shiftKey ? actions.saveAs() : actions.save());
-      else if (key === "o" && event.shiftKey) action = isTauri() ? actions.openFolder : null;
+      else if (key === "o" && event.shiftKey) action = isTauri() ? () => openFolderRef.current() : null;
       else if (key === "tab") action = () => actions.cycle(event.shiftKey ? -1 : 1);
       // defaultPrevented: Vim mode has already claimed the key.
       else if (!event.defaultPrevented && !event.shiftKey) {
         if (key === "o") action = actions.openFile;
         else if (key === "n") action = actions.newFile;
+        // The editor handles its own Ctrl+F; this is for when it hasn't the keyboard.
+        else if (key === "f") action = () => {
+          const view = viewsRef.current.get(actions.currentId());
+          if (view) openSearchPanel(view);
+        };
         else if (key === "w") action = () => actions.close();
         else if (key === "\\") action = () => actions.split("row");
+        else if (key === "b" && isTauri()) action = () => setTreeOpen((open) => !open);
       }
       if (!action) return;
       event.preventDefault();
@@ -425,6 +490,9 @@ export default function App() {
       notify("Couldn't assemble the program.", true);
     }
   };
+
+  const onAssembleRef = useRef(onAssemble);
+  onAssembleRef.current = onAssemble;
 
   /** `id` is the file to run; the CPU window resumes the one already loaded. */
   const onRun = async (id = ws.currentId()) => {
@@ -526,8 +594,14 @@ export default function App() {
     <div
       className="flex h-screen flex-col overflow-hidden bg-bg text-fg"
       onContextMenu={(event) => {
-        // Keep the native copy/paste menu where text is editable.
-        if (!(event.target as Element).closest?.(".cm-editor, input, textarea")) event.preventDefault();
+        // On the background; anything with a menu of its own has claimed the event.
+        if (event.defaultPrevented || (event.target as Element).closest("input, textarea")) return;
+        if (window.getSelection()?.toString()) return;
+        showContextMenu(event, [
+          { text: "New file", accelerator: "CmdOrCtrl+N", action: () => wsRef.current.newFile() },
+          { text: "Open file…", accelerator: "CmdOrCtrl+O", action: () => wsRef.current.openFile() },
+          { text: "Open folder…", accelerator: "CmdOrCtrl+Shift+O", action: () => openFolderRef.current() },
+        ]);
       }}
     >
       <UpdateNotice
@@ -541,7 +615,7 @@ export default function App() {
       <Header
         onNew={ws.newFile}
         onOpen={() => void ws.openFile()}
-        onOpenFolder={() => void ws.openFolder()}
+        onOpenFolder={() => void openFolder()}
         onSave={() => void ws.save()}
         onSaveAs={() => void ws.saveAs()}
         onClose={() => void ws.close()}
@@ -569,9 +643,27 @@ export default function App() {
         onAutoUpdate={updates.setAutoUpdate}
       />
 
-      <main className="min-h-0 flex-1">
+      <main className="flex min-h-0 flex-1">
+        {treeOpen && (
+          <FileTree
+            folder={folder}
+            activePath={ws.find(ws.activeId)?.file?.path}
+            onOpenFile={(path) => void ws.openPath(path)}
+            onOpenFolder={() => void openFolder()}
+            onRefresh={() => folder && void refreshFolder(folder.path)}
+            onClose={() => setTreeOpen(false)}
+          />
+        )}
+        <div className="min-w-0 flex-1">
         <EditorArea
           workspace={ws}
+          leading={
+            isTauri() && (
+              <IconButton label="File tree (Ctrl+B)" onClick={() => setTreeOpen((open) => !open)} aria-pressed={treeOpen}>
+                <PanelLeft size={14} />
+              </IconButton>
+            )
+          }
           renderEditor={(id) => (
             <CodeEditor
               value={ws.find(id)?.code ?? ""}
@@ -587,11 +679,16 @@ export default function App() {
                 void machine.step();
               }}
               onFormatShortcut={formatAssembly}
+              onAssemble={() => {
+                wsRef.current.activate(id);
+                void onAssembleRef.current();
+              }}
               onViewReady={(view) => viewsRef.current.set(id, view)}
               fontSize={editorFontSize}
             />
           )}
         />
+        </div>
       </main>
 
       {snap.errors.length > 0 && (
@@ -676,10 +773,7 @@ export default function App() {
               onStep={() => dispatchCpuAction("step")}
               onStepBack={() => dispatchCpuAction("step-back")}
               onReset={() => dispatchCpuAction("reset")}
-              openTools={toolWindows.reduce<Array<"Console" | "Memory" | "Trace">>((open, tool) => {
-                if (tool.name === "Console" || tool.name === "Memory" || tool.name === "Trace") open.push(tool.name);
-                return open;
-              }, [])}
+              openTools={CPU_TOOLS.filter((name) => toolWindows.some((tool) => tool.name === name))}
               onLaunchTool={openToolWindow}
             />
           )
@@ -689,6 +783,8 @@ export default function App() {
               ? <MemoryPanel machine={machine} snap={snap} />
               : entry.name === "Trace"
                 ? <TracePanel machine={machine} />
+                : entry.name === "Stack" ? <StackPanel machine={machine} snap={snap} />
+                : entry.name === "ALU" ? <AluPanel snap={snap} />
                 : entry.name === "ASCII" ? <AsciiPanel /> : <CalculatorPanel />;
         return createPortal(
           entry.inApp ? (

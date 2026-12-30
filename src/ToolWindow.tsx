@@ -8,11 +8,13 @@ import CpuPanel from "./components/CpuPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import MemoryPanel from "./components/MemoryPanel";
 import TracePanel from "./components/TracePanel";
+import StackPanel from "./components/StackPanel";
+import AluPanel from "./components/AluPanel";
 import { dismissSplash } from "./splash";
-import { EXECUTION_SPEEDS, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND } from "./utils";
+import { CPU_TOOLS, EXECUTION_SPEEDS, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type CpuToolName } from "./utils";
 
-export type ToolWindowName = "CPU" | "Console" | "Memory" | "Trace";
-type LaunchableTool = Exclude<ToolWindowName, "CPU">;
+export type ToolWindowName = "CPU" | CpuToolName;
+type LaunchableTool = CpuToolName;
 
 export default function ToolWindow({ name }: { name: ToolWindowName }) {
   const machineRef = useRef<Machine | null>(null);
@@ -31,16 +33,8 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   };
 
   const refreshOpenTools = async () => {
-    const [consoleWindow, memoryWindow, traceWindow] = await Promise.all([
-      WebviewWindow.getByLabel("console-tool"),
-      WebviewWindow.getByLabel("memory-tool"),
-      WebviewWindow.getByLabel("trace-tool"),
-    ]);
-    setOpenTools([
-      ...(consoleWindow ? ["Console" as const] : []),
-      ...(memoryWindow ? ["Memory" as const] : []),
-      ...(traceWindow ? ["Trace" as const] : []),
-    ]);
+    const windows = await Promise.all(CPU_TOOLS.map((tool) => WebviewWindow.getByLabel(`${tool.toLowerCase()}-tool`)));
+    setOpenTools(CPU_TOOLS.filter((_, index) => windows[index]));
   };
 
   const launchTool = async (tool: LaunchableTool) => {
@@ -167,6 +161,10 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
         <ConsolePanel machine={machine} snap={snap} />
       ) : name === "Memory" ? (
         <MemoryPanel machine={machine} snap={snap} />
+      ) : name === "Stack" ? (
+        <StackPanel machine={machine} snap={snap} />
+      ) : name === "ALU" ? (
+        <AluPanel snap={snap} />
       ) : (
         <TracePanel machine={machine} />
       )}

@@ -7,6 +7,22 @@ export interface AsmError {
   message: string;
 }
 
+export interface AluValue {
+  label: string;
+  value: number;
+  bits: number;
+}
+
+export interface AluOp {
+  op: string;
+  line: number;
+  cycle: number;
+  inputs: AluValue[];
+  outputs: AluValue[];
+  flagsBefore: number;
+  flagsAfter: number;
+}
+
 export interface Snapshot {
   status: Status;
   regs: number[];
@@ -21,6 +37,12 @@ export interface Snapshot {
   dataBytes: number;
   dataLabels: Array<{ name: string; offset: number }>;
   writes: number[];
+  lastWrite: number | null;
+  /** segment the variables were assembled into */
+  dataSeg: number;
+  /** offset in SS just past the stack as the program declared it */
+  stackTop: number;
+  alu: AluOp | null;
   screenRev: number;
   errors: AsmError[];
   dirty: boolean;
@@ -65,6 +87,10 @@ const emptySnapshot = (): Snapshot => ({
   dataBytes: 0,
   dataLabels: [],
   writes: [],
+  lastWrite: null,
+  dataSeg: 0x0800,
+  stackTop: 0x100,
+  alu: null,
   screenRev: 0,
   errors: [],
   dirty: false,

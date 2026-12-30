@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Eraser, MousePointerClick } from "lucide-react";
+import { copyText, showContextMenu } from "../contextMenu";
 import { cp437Byte } from "../cp437";
 import type { Machine, Snapshot } from "../emulator/machine";
 
@@ -77,7 +78,18 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
   };
 
   return (
-    <section className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+    <section
+      onContextMenu={(event) => {
+        const selection = window.getSelection()?.toString() ?? "";
+        showContextMenu(event, [
+          { text: "Copy", enabled: !!selection, action: () => copyText(selection) },
+          { text: "Copy all output", action: () => copyText(machine.screen.rows.join("\n")) },
+          "separator",
+          { text: "Clear screen", action: () => machine.clearScreen() },
+        ]);
+      }}
+      className="flex h-full w-full min-h-0 flex-col overflow-hidden"
+    >
       <header className="flex items-center justify-end gap-2 border-b border-line px-2 py-1">
         <div className="flex items-center gap-2">
           {snap.status === "waiting" && (

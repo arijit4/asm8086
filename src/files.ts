@@ -135,27 +135,67 @@ export async function openDocument(): Promise<OpenedDoc | null> {
   }
 }
 
-export interface OpenedFolder {
+export interface TreeNode {
   name: string;
-  docs: OpenedDoc[];
-  /** names of files that couldn't be read */
-  failed: string[];
+  path: string;
+  /** folders only */
+  children?: TreeNode[];
 }
 
-/** Every `.asm` file in a folder the user picks; desktop only. `null` when cancelled. */
-export async function openFolder(): Promise<OpenedFolder | null> {
-  const folder = await invoke<{
-    name: string;
-    files: Array<{ path: string; name: string; content: string; encoding: DocFile["encoding"] }>;
-    failed: string[];
-  } | null>("folder_open");
-  return (
-    folder && {
-      name: folder.name,
-      failed: folder.failed,
-      docs: folder.files.map((f) => toDoc({ name: f.name, path: f.path, encoding: f.encoding }, f.content)),
+export interface FolderTree {
+  name: string;
+  path: string;
+  tree: TreeNode[];
+}
+
+/** A folder the user picks; desktop only. `null` when cancelled. */
+export const openFolder = () => invoke<FolderTree | null>("folder_open");
+
+/** Lists an opened folder again. */
+export const scanFolder = (path: string) => invoke<TreeNode[]>("folder_scan", { path });
+
+/** Reads a file listed in an opened folder. */
+export async function readDocument(path: string): Promise<OpenedDoc> {
+  const f = await invoke<{ path: string; name: string; content: string; encoding: DocFile["encoding"] }>("file_read", { path });
+  return toDoc({ name: f.name, path: f.path, encoding: f.encoding }, f.content);
+}
+
+const SOURCE_NAME = /\.(asm|inc|txt)$/i;
+
+/**
+ * The source files among those dropped on the window. A drop gives no path, but
+ * where the browser hands out a file handle, saving writes back to the file.
+ * Must be called during the drop event, while `data` is still readable.
+ */
+export function readDropped(data: DataTransfer): Promise<{ docs: OpenedDoc[]; skipped: string[] }> {
+  type WithHandle = DataTransferItem & { getAsFileSystemHandle?: () => Promise<(FileHandle & { kind: string }) | null> };
+  const dropped = Array.from(data.items)
+    .filter((item) => item.kind === "file")
+    .map((item: WithHandle) => {
+      const file = item.getAsFile();
+      const handle = item.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null);
+      return { file, handle };
+    });
+
+  return (async () => {
+    const docs: OpenedDoc[] = [];
+    const skipped: string[] = [];
+    for (const { file, handle } of dropped) {
+      if (!file) continue;
+      if (!SOURCE_NAME.test(file.name)) {
+        skipped.push(file.name);
+        continue;
+      }
+      try {
+        const { text, encoding } = await readFile(file);
+        const found = await handle;
+        docs.push(toDoc({ name: file.name, encoding, handle: found?.kind === "file" ? found : undefined }, text));
+      } catch {
+        skipped.push(file.name);
+      }
     }
-  );
+    return { docs, skipped };
+  })();
 }
 
 /** Resolves to `null` when the user cancels. */
@@ -210,7 +250,8 @@ export async function saveDocument(file: DocFile, content: string): Promise<DocF
       await writeHandle(file.handle, output.data);
       return { ...file, encoding: output.encoding };
     } catch (error) {
-      if (isAbort(error)) return null;
+      // NotAllowedError: the user declined to let the app edit a dropped file.
+      if (isAbort(error) || (error instanceof DOMException && error.name === "NotAllowedError")) return null;
       throw error;
     }
   }

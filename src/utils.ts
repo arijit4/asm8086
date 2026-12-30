@@ -34,7 +34,11 @@ export const WINDOW_BACKGROUND = { dark: "#0c0d0f", light: "#ffffff" } as const;
 export type ReferenceToolName = "ASCII" | "Calculator";
 export const REFERENCE_TOOLS: readonly string[] = ["ASCII", "Calculator"];
 
-export type ToolName = "CPU" | "Console" | "Memory" | "Trace" | ReferenceToolName;
+/** The windows that are opened from the CPU window. */
+export const CPU_TOOLS = ["Console", "Memory", "Trace", "Stack", "ALU"] as const;
+export type CpuToolName = (typeof CPU_TOOLS)[number];
+
+export type ToolName = "CPU" | CpuToolName | ReferenceToolName;
 
 export const TOOL_TITLE: Partial<Record<ToolName, string>> = { ASCII: "ASCII chart" };
 
@@ -44,6 +48,8 @@ export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number;
   Console: { width: 640, height: 460, minHeight: 280 },
   Memory: { width: 760, height: 340, minHeight: 260 },
   Trace: { width: 1000, height: 540, minHeight: 320 },
+  Stack: { width: 420, height: 440, minHeight: 260 },
+  ALU: { width: 660, height: 360, minHeight: 320 },
   ASCII: { width: 560, height: 560, minHeight: 320 },
   Calculator: { width: 420, height: 440, minHeight: 320 },
 };

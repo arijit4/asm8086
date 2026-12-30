@@ -9,7 +9,7 @@ export const EXAMPLES: Example[] = [
   {
     id: "ex0",
     title: "Hello!",
-    tag: "Get started with emu8086 studio",
+    tag: "Get started with asm8086",
     code: `; Click "Run" (or Ctrl+Enter) to execute the program.
 
 .model small

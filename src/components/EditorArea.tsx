@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Columns2, Plus, Rows2, X } from "lucide-react";
+import { copyText, showContextMenu } from "../contextMenu";
 import { computeLayout, type Divider, type Rect } from "../layout";
 import { docName, isDirty, MAX_PANES, type DropZone, type Workspace } from "../useWorkspace";
 import { cn } from "../utils";
@@ -45,7 +46,10 @@ const PREVIEW: Record<DropZone, string> = {
 export default function EditorArea({
   workspace: ws,
   renderEditor,
+  leading,
 }: {
+  /** shown before the tabs of the top-left pane */
+  leading?: ReactNode;
   workspace: Workspace;
   renderEditor: (docId: number) => ReactNode;
 }) {
@@ -127,6 +131,9 @@ export default function EditorArea({
             style={paneStyle(layout.panes.get(pane.id)!, "tabs")}
             className="absolute flex min-w-0 items-stretch border-b border-line bg-surface"
           >
+            {layout.panes.get(pane.id)!.x === 0 && layout.panes.get(pane.id)!.y === 0 && leading && (
+              <div className="flex shrink-0 items-center border-r border-line px-1">{leading}</div>
+            )}
             <div
               role="tablist"
               onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaY)}
@@ -153,6 +160,34 @@ export default function EditorArea({
                     }}
                     onDragEnd={endDrag}
                     onDragOver={allowDrop}
+                    onContextMenu={(event) => {
+                      const others = pane.tabs.filter((tab) => tab !== id);
+                      const path = doc.file?.path;
+                      showContextMenu(event, [
+                        { text: "Close", accelerator: "CmdOrCtrl+W", action: () => ws.close(id) },
+                        {
+                          text: "Close others",
+                          enabled: others.length > 0,
+                          action: async () => {
+                            for (const other of others) await ws.close(other);
+                          },
+                        },
+                        "separator",
+                        { text: "Save", accelerator: "CmdOrCtrl+S", action: () => ws.save(id) },
+                        { text: "Save as…", accelerator: "CmdOrCtrl+Shift+S", action: () => ws.saveAs(id) },
+                        "separator",
+                        ...(["row", "column"] as const).map((direction) => ({
+                          text: direction === "row" ? "Split right" : "Split down",
+                          enabled: ws.panes.length < MAX_PANES,
+                          action: () => {
+                            ws.activate(id);
+                            ws.split(direction);
+                          },
+                        })),
+                        "separator",
+                        { text: "Copy path", enabled: !!path, action: () => copyText(path!) },
+                      ]);
+                    }}
                     onDrop={(event) => drop(event, index, id)}
                     onAuxClick={(event) => {
                       if (event.button === 1) void ws.close(id);

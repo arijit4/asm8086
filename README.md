@@ -9,58 +9,98 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 **[Download the latest release](https://github.com/arijit4/asm8086/releases/latest)** for Windows, as an installer or a portable exe.
 
+> [!IMPORTANT]
+> **Windows may flag the app because it is not code-signed. It is completely safe.**
+> If you see "Windows protected your PC", click **More info**, then **Run anyway**. The full source code is here if you want to check it or build it yourself.
+
 > [!NOTE]
 > asm8086 is still young. If something is missing or wrong, please [open an issue](https://github.com/arijit4/asm8086/issues/new).
 
 ## Features
 
 **Editor**
-- Several files in tabs, with split views: drag a tab to any edge of the editor
-- Syntax highlighting, context-aware code completion, autoformatting and optional Vim keybindings
-- Open a whole folder of `.asm` files at once
-- Open and save local files, including DOS (code page 437) text
-- Built-in examples, plus light, dark and system themes
+- Several files in tabs
+- Split views: drag a tab to any edge of the editor
+- Syntax highlighting
+- Code completion that offers only what fits the instruction and operand
+- Completion of your own labels, procedures, variables, constants and macros
+- A short description beside each suggestion
+- Autoformatting
+- Find and replace
+- Regular expressions, with groups as `$1` or `\1` in the replacement
+- Optional Vim keybindings
+- File tree for an opened folder, showing its `.asm` and `.inc` files
+- Nested folders that open and close, with one button to collapse them all
+- Drop files onto the window to open them in their own tabs
+- Open and save local files
+- DOS (code page 437) text files
+- Native right-click menus
+- Built-in examples
+- Light, dark and system themes
 
 **Running and debugging**
-- Run without saving, at speeds from 1 instruction per second to full speed
-- Pause, step forward and step back
-- CPU window with registers and flags; click any value to see it in other bases and as a character
-- Console with keyboard input and the full DOS character set
-- Memory viewer and an instruction trace with your choice of columns
+- Run without saving
+- Speeds from 1 instruction per second to full speed
+- Pause
+- Step forward
+- Step back
+- CPU window with registers and flags
+- Console, memory, trace, stack and ALU windows, opened from the CPU window
+- Click any register to see it in other bases and as a character
+- Console with keyboard input
+- Full DOS character set
+- Macros with parameters and `LOCAL` labels
+- Memory viewer that can jump to the last changed byte
+- Instruction trace with your choice of columns
+- Stack view with `SP` and `BP` marked
+- ALU view with the operands, result and flags of the last operation
 
 **Tools**
 - ASCII chart (code page 437)
+- ASCII search by character, decimal, hex or control name
 - Calculator that mixes decimal, hex, octal, binary and characters
 
 **App**
 - Remembers where you put each window
-- Auto-update, which you can turn off in Settings (from version 2.2.0)
+- Auto-update (from version 2.2.0)
+- Setting to turn auto-update off
 
 ## asm8086 compared with emu8086
 
 | Feature                                      | asm8086 | emu8086 |
 |----------------------------------------------|:-------:|:-------:|
-| Free and open source                         |   ✅    |   ❌    |
-| Actively developed, with auto-update         |   ✅    |   ❌    |
-| Tabs and split views                         |   ✅    |   ❌    |
-| Code completion and autoformatting           |   ✅    |   ❌    |
+| Free                                         |   ✅    |   ❌    |
+| Open source                                  |   ✅    |   ❌    |
+| Actively developed                           |   ✅    |   ❌    |
+| Auto-update                                  |   ✅    |   ❌    |
+| Tabs                                         |   ✅    |   ❌    |
+| Split views                                  |   ✅    |   ❌    |
+| Code completion                              |   ✅    |   ❌    |
+| Autoformatting                               |   ✅    |   ❌    |
 | Vim keybindings                              |   ✅    |   ❌    |
 | Dark theme                                   |   ✅    |   ❌    |
 | Instruction trace table                      |   ✅    |   ❌    |
 | Run without saving                           |   ✅    |   ❌    |
 | Syntax highlighting                          |   ✅    |   ✅    |
-| Step forward and back                        |   ✅    |   ✅    |
-| Registers, flags and memory viewers          |   ✅    |   ✅    |
-| ASCII chart and calculator                   |   ✅    |   ✅    |
+| Step forward                                 |   ✅    |   ✅    |
+| Step back                                    |   ✅    |   ✅    |
+| Register and flag viewer                     |   ✅    |   ✅    |
+| Memory viewer                                |   ✅    |   ✅    |
+| ASCII chart                                  |   ✅    |   ✅    |
+| Calculator                                   |   ✅    |   ✅    |
 | Built-in examples                            |   ✅    |   ✅    |
-| Macros                                       |   ❌    |   ✅    |
-| Builds `.com` / `.exe` files                 |   ❌    |   ✅    |
-| Virtual devices and `IN` / `OUT` ports       |   ❌    |   ✅    |
-| Disassembly, stack and ALU views             |   ❌    |   ✅    |
+| Macros                                       |   ✅    |   ✅    |
+| Builds `.com` files                          |   ❌    |   ✅    |
+| Builds `.exe` files                          |   ❌    |   ✅    |
+| Virtual devices                              |   ❌    |   ✅    |
+| `IN` / `OUT` ports                           |   ❌    |   ✅    |
+| Disassembly view                             |   ❌    |   ✅    |
+| Stack view                                   |   ✅    |   ✅    |
+| ALU view                                     |   ✅    |   ✅    |
 
 ## What the emulator supports
 
-- **Source:** `.MODEL`, `.STACK`, `.DATA`, `.CODE`, `PROC`, `DB`, `DW`, `DD`, `DUP`, `EQU` and `ORG` (in `.DATA` only)
+- **Source:** `.MODEL`, `.STACK`, `.DATA`, `.CODE`, `PROC`, `DB`, `DW`, `DD`, `DUP`, `EQU`, `ORG` and `MACRO` / `ENDM` with `LOCAL`; `.com`-style programs that start with `ORG 100h` need no segments
 - **DOS `INT 21h`:** `AH` = 01, 02, 06, 08, 09, 0A, 0B, 0C, 25, 2A, 2C, 30, 35, 4C
 - **BIOS video `INT 10h`:** `AH` = 00, 02, 03, 06, 07, 0A, 0E (scrolling only clears the screen)
 - **BIOS keyboard `INT 16h`:** `AH` = 00, 01
@@ -68,19 +108,24 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 ## Keyboard shortcuts
 
-| Action                 | Shortcut             |
-|------------------------|----------------------|
-| Run                    | `Ctrl + Enter`       |
-| Step one instruction   | `F10`                |
-| Format source          | `Ctrl + Alt + L`     |
-| Find                   | `Ctrl + F`           |
-| Accept a suggestion    | `Tab`                |
-| Toggle Vim mode        | `Ctrl + Alt + V`     |
-| Open folder            | `Ctrl + Shift + O`   |
-| New / open             | `Ctrl + N` / `O`     |
-| Save / save as         | `Ctrl + S` / `Ctrl + Shift + S` |
-| Close tab / next tab   | `Ctrl + W` / `Ctrl + Tab` |
-| Split right            | `Ctrl + \`           |
+| Action                 | Shortcut           |
+|------------------------|--------------------|
+| Run                    | `Ctrl + Enter`     |
+| Step one instruction   | `F10`              |
+| Format source          | `Ctrl + Alt + L`   |
+| Find                   | `Ctrl + F`         |
+| Accept a suggestion    | `Tab`              |
+| Show suggestions       | `Ctrl + Space`     |
+| Toggle Vim mode        | `Ctrl + Alt + V`   |
+| Open folder            | `Ctrl + Shift + O` |
+| Show or hide file tree | `Ctrl + B`         |
+| New file               | `Ctrl + N`         |
+| Open file              | `Ctrl + O`         |
+| Save                   | `Ctrl + S`         |
+| Save as                | `Ctrl + Shift + S` |
+| Close tab              | `Ctrl + W`         |
+| Next tab               | `Ctrl + Tab`       |
+| Split right            | `Ctrl + \`         |
 
 ## Development
 

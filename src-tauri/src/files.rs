@@ -101,26 +101,60 @@ fn write(path: &Path, content: &str, encoding: Encoding) -> Result<Encoding, Str
 #[derive(Serialize)]
 pub struct OpenedFolder {
     name: String,
-    files: Vec<OpenedFile>,
-    /// names of `.asm` files that couldn't be read
-    failed: Vec<String>,
+    path: String,
+    tree: Vec<TreeNode>,
 }
 
-/// The `.asm` files directly inside `folder`, by name.
-fn assembly_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+#[derive(Serialize)]
+pub struct TreeNode {
+    name: String,
+    path: String,
+    /// present on folders only
+    #[serde(skip_serializing_if = "Option::is_none")]
+    children: Option<Vec<TreeNode>>,
+}
+
+const TREE_DEPTH: usize = 8;
+const TREE_ENTRIES: usize = 2000;
+
+/// Folders and source files under `folder`, folders first. Folders with no
+/// source inside are left out, as are hidden and dependency folders.
+fn scan(folder: &Path, depth: usize, budget: &mut usize, granted: &GrantedPaths) -> Result<Vec<TreeNode>, String> {
     let entries = fs::read_dir(folder)
         .map_err(|error| format!("Couldn't read {}: {error}", folder.display()))?;
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("asm"))
-        })
-        .collect();
-    paths.sort_by_key(|path| file_name(path).to_lowercase());
-    Ok(paths)
+    let mut nodes = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        if *budget == 0 {
+            break;
+        }
+        let path = entry.path();
+        let name = file_name(&path);
+        // `file_type` doesn't follow links, so a link can't lead outside the folder.
+        let Ok(kind) = entry.file_type() else { continue };
+        let children = if kind.is_dir() {
+            if depth >= TREE_DEPTH || name.starts_with('.') || name == "node_modules" || name == "target" {
+                continue;
+            }
+            match scan(&path, depth + 1, budget, granted) {
+                Ok(children) if !children.is_empty() => Some(children),
+                _ => continue,
+            }
+        } else if kind.is_file() && has_extension(&path, &["asm", "inc"]) {
+            granted.grant(&path)?;
+            None
+        } else {
+            continue;
+        };
+        *budget -= 1;
+        nodes.push(TreeNode { name, path: path.to_string_lossy().into_owned(), children });
+    }
+    nodes.sort_by_key(|node| (node.children.is_none(), node.name.to_lowercase()));
+    Ok(nodes)
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension()
+        .is_some_and(|found| extensions.iter().any(|wanted| found.eq_ignore_ascii_case(wanted)))
 }
 
 fn read(path: &Path, granted: &GrantedPaths) -> Result<OpenedFile, String> {
@@ -166,19 +200,32 @@ pub async fn folder_open(
         return Ok(None);
     };
     let folder = into_path(picked)?;
-    let mut files = Vec::new();
-    let mut failed = Vec::new();
-    for path in assembly_files(&folder)? {
-        match read(&path, &granted) {
-            Ok(file) => files.push(file),
-            Err(_) => failed.push(file_name(&path)),
-        }
-    }
+    granted.grant(&folder)?;
     Ok(Some(OpenedFolder {
         name: file_name(&folder),
-        files,
-        failed,
+        path: folder.to_string_lossy().into_owned(),
+        tree: scan(&folder, 0, &mut TREE_ENTRIES.clone(), &granted)?,
     }))
+}
+
+/// Lists an opened folder again.
+#[tauri::command]
+pub async fn folder_scan(path: String, granted: State<'_, GrantedPaths>) -> Result<Vec<TreeNode>, String> {
+    let folder = PathBuf::from(path);
+    if !granted.contains(&folder)? {
+        return Err("This folder wasn't opened through a dialog.".into());
+    }
+    scan(&folder, 0, &mut TREE_ENTRIES.clone(), &granted)
+}
+
+/// Opens a file listed in the tree.
+#[tauri::command]
+pub async fn file_read(path: String, granted: State<'_, GrantedPaths>) -> Result<OpenedFile, String> {
+    let path = PathBuf::from(path);
+    if !granted.contains(&path)? {
+        return Err("This file isn't part of an opened folder.".into());
+    }
+    read(&path, &granted)
 }
 
 #[tauri::command]
@@ -224,18 +271,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_lists_only_its_own_asm_files_by_name() {
-        let folder = std::env::temp_dir().join(format!("asm8086-folder-{}", std::process::id()));
-        fs::create_dir_all(folder.join("nested.asm")).unwrap();
-        for name in ["b.asm", "A.ASM", "notes.txt", "c.inc"] {
-            fs::write(folder.join(name), "").unwrap();
+    fn the_tree_lists_sources_folders_first_and_grants_them() {
+        let root = std::env::temp_dir().join(format!("asm8086-tree-{}", std::process::id()));
+        for dir in ["lib", "empty", ".git"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
         }
-        let names: Vec<String> = assembly_files(&folder).unwrap().iter().map(|p| file_name(p)).collect();
-        for name in ["b.asm", "A.ASM", "notes.txt", "c.inc"] {
-            fs::remove_file(folder.join(name)).unwrap();
+        for file in ["b.asm", "A.ASM", "notes.txt", "lib/io.inc", ".git/x.asm"] {
+            fs::write(root.join(file), "").unwrap();
         }
-        fs::remove_dir(folder.join("nested.asm")).unwrap();
-        fs::remove_dir(&folder).unwrap();
-        assert_eq!(names, ["A.ASM", "b.asm"]);
+        let granted = GrantedPaths::default();
+        let tree = scan(&root, 0, &mut TREE_ENTRIES.clone(), &granted).unwrap();
+        let names: Vec<_> = tree.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, ["lib", "A.ASM", "b.asm"]);
+        assert!(granted.contains(&root.join("lib").join("io.inc")).unwrap());
+        assert!(!granted.contains(&root.join("notes.txt")).unwrap());
+        fs::remove_dir_all(root).unwrap();
     }
+
 }

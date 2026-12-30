@@ -2,6 +2,7 @@
 //! emulator frontend.
 
 use super::charset;
+use super::macros;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -135,6 +136,20 @@ pub struct Program {
     pub stack_size: usize,
     pub entry_index: usize,
     pub code_bytes: usize,
+    /// An `ORG` program without segments, run like a `.com` file.
+    pub flat: bool,
+}
+
+impl Program {
+    /// Bytes of variables, not counting the space a flat program leaves before them.
+    pub fn data_bytes(&self) -> usize {
+        let before = if self.flat { CODE_BASE as usize + self.code_bytes } else { 0 };
+        self.data.len().saturating_sub(before)
+    }
+
+    pub fn data_segment(&self) -> u16 {
+        if self.flat { CS_INIT } else { DATA_SEG_VALUE as u16 }
+    }
 }
 
 pub(crate) const MNEMONICS: &[&str] = &[
@@ -161,7 +176,7 @@ fn unsupported(ch: char) -> String {
     format!("'{ch}' is not in the DOS character set (code page 437)")
 }
 
-fn strip_comment(line: &str) -> &str {
+pub(crate) fn strip_comment(line: &str) -> &str {
     let mut quote = None;
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;
@@ -189,7 +204,7 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
-fn split_top(input: &str, sep: char) -> Vec<String> {
+pub(crate) fn split_top(input: &str, sep: char) -> Vec<String> {
     let mut out = Vec::new();
     let (mut depth, mut quote) = (0i32, None);
     let mut start = 0;
@@ -785,7 +800,72 @@ fn starts_word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
     }
 }
 
+fn first_words(text: &str) -> (&str, &str) {
+    let mut words = text.split_whitespace();
+    (words.next().unwrap_or(""), words.next().unwrap_or(""))
+}
+
+fn is_org(text: &str) -> bool {
+    let first = first_words(text).0;
+    first.eq_ignore_ascii_case("ORG") || first.eq_ignore_ascii_case(".ORG")
+}
+
+/// A variable or constant, which a flat program may write anywhere.
+fn is_definition(text: &str) -> bool {
+    let code = match text.split_once(':') {
+        Some((label, rest)) if identifier(label.trim()) => rest,
+        _ => text,
+    };
+    let (first, second) = first_words(code);
+    let is = |word: &str, list: &[&str]| list.iter().any(|item| word.eq_ignore_ascii_case(item));
+    is(first, &["DB", "DW", "DD"]) || is(second, &["DB", "DW", "DD", "EQU"]) || second.starts_with('=')
+}
+
+/// Lines for a flat program: every definition first, so code can name variables
+/// written after it. `None` if the source isn't one (no `ORG`, or it has `.DATA`).
+fn flatten(lines: &[macros::SourceLine]) -> Option<(Vec<macros::SourceLine>, usize)> {
+    let has_data = lines.iter().any(|l| first_words(&l.text).0.eq_ignore_ascii_case(".DATA"));
+    if has_data || !lines.iter().any(|l| is_org(&l.text)) {
+        return None;
+    }
+    let (mut data, mut code) = (Vec::new(), Vec::new());
+    for l in lines {
+        let first = first_words(&l.text).0;
+        if first.eq_ignore_ascii_case("END") {
+            break;
+        }
+        if is_org(&l.text) || first.starts_with('.') {
+            continue;
+        }
+        let copy = macros::SourceLine { line: l.line, text: l.text.clone() };
+        if is_definition(&l.text) {
+            // `msg: db 1` names a variable, the same as `msg db 1`.
+            let text = match copy.text.split_once(':') {
+                Some((label, rest)) if identifier(label.trim()) => format!("{} {}", label.trim(), rest.trim()),
+                _ => copy.text,
+            };
+            data.push(macros::SourceLine { line: l.line, text });
+        } else {
+            code.push(copy);
+        }
+    }
+    let definitions = data.len();
+    data.append(&mut code);
+    Some((data, definitions))
+}
+
 pub fn assemble(source: &str) -> Program {
+    // Variables of a flat program sit after its code, whose size isn't known
+    // until it has been assembled once.
+    let program = assemble_at(source, CODE_BASE as usize);
+    if program.flat && program.ok {
+        assemble_at(source, CODE_BASE as usize + program.code_bytes)
+    } else {
+        program
+    }
+}
+
+fn assemble_at(source: &str, flat_data: usize) -> Program {
     let mut errors = Vec::new();
     let mut instructions: Vec<Instruction> = Vec::new();
     let mut data = Vec::new();
@@ -795,19 +875,33 @@ pub fn assemble(source: &str) -> Program {
     let mut stack_size = 0x100usize;
     let mut section = "none";
     let mut ended = false;
-    let lines: Vec<&str> = source.split('\n').collect();
-    for (index, source_line) in lines.iter().enumerate() {
+    let mut lines = macros::expand(source, &mut errors);
+    let mut definitions = 0;
+    let flat = match flatten(&lines) {
+        Some((reordered, count)) => {
+            lines = reordered;
+            definitions = count;
+            data.resize(flat_data.min(0xfff0), 0);
+            true
+        }
+        None => false,
+    };
+    for (position, source_line) in lines.into_iter().enumerate() {
         if ended {
             break;
         }
-        let line_no = index + 1;
-        let mut text = strip_comment(source_line.trim_end_matches('\r'))
-            .trim()
-            .to_string();
+        if flat {
+            section = if position < definitions { "data" } else { "code" };
+        }
+        let line_no = source_line.line;
+        let mut text = source_line.text;
         if text.is_empty() {
             continue;
         }
         let outcome: Result<()> = (|| {
+            if text.starts_with('.') && is_org(&text) {
+                text.remove(0);
+            }
             if text.starts_with('.') {
                 if let Some((directive, arg)) = extract_identifier_prefix(&text[1..]) {
                     let dir = directive.to_ascii_uppercase();
@@ -919,12 +1013,8 @@ pub fn assemble(source: &str) -> Program {
                 return Ok(());
             }
             if let Some(arg) = starts_word(&text, "ORG") {
-                if section != "data" {
-                    errors.push(AsmError {
-                        line: line_no,
-                        message: "ORG is only supported inside .DATA".into(),
-                    });
-                } else {
+                // Outside .DATA it only says where the code would load.
+                if section == "data" {
                     let value = eval_expr(arg, &ctx(), line_no)?;
                     if value < 0 || value > 0xfff0 {
                         errors.push(AsmError {
@@ -1120,7 +1210,8 @@ pub fn assemble(source: &str) -> Program {
         })
         .collect();
     label_list.sort_by_key(|label| label.offset);
-    let entry_index = code_labels.get("main").copied().unwrap_or(0);
+    // A flat program starts at the top, wherever its labels are.
+    let entry_index = if flat { 0 } else { code_labels.get("main").copied().unwrap_or(0) };
     Program {
         ok: errors.is_empty(),
         errors,
@@ -1132,6 +1223,7 @@ pub fn assemble(source: &str) -> Program {
         stack_size,
         entry_index,
         code_bytes: (addr - CODE_BASE as u32) as usize,
+        flat,
     }
 }
 

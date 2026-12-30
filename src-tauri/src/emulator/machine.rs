@@ -1,3 +1,4 @@
+use crate::emulator::alu::AluOp;
 use serde::Serialize;
 use std::time::{Duration, Instant};
 
@@ -61,7 +62,13 @@ pub struct Snapshot {
     pub code_bytes: usize,
     pub data_bytes: usize,
     pub data_labels: Vec<DataLabelView>,
+    /// Bytes written by the latest step or batch of instructions.
     pub writes: Vec<usize>,
+    pub last_write: Option<usize>,
+    pub data_seg: u16,
+    /// Offset in SS just past the stack as the program declared it.
+    pub stack_top: u32,
+    pub alu: Option<AluOp>,
     pub screen_rev: u64,
     pub errors: Vec<AsmError>,
     pub dirty: bool,
@@ -263,6 +270,7 @@ struct HistoryEntry {
     cycles: u64,
     halted: bool,
     line_ready: bool,
+    alu: Option<AluOp>,
     undo: Vec<usize>,
     input: Vec<u8>,
     screen: Option<Screen>,
@@ -355,7 +363,7 @@ impl Machine {
                 if self.errors.len() == 1 { "" } else { "s" }
             );
             self.screen.system(&format!(
-                "[emu8086] assembly failed with {} error(s) — see the editor panel",
+                "[asm8086] assembly failed with {} error(s) — see the editor panel",
                 self.errors.len()
             ));
             return self.snapshot();
@@ -365,16 +373,16 @@ impl Machine {
         self.message = format!(
             "assembled — {} code bytes, {} data bytes",
             program.code_bytes,
-            program.data.len()
+            program.data_bytes()
         );
         self.screen.system(&format!(
-            "[emu8086] assembled ok — code {}B / data {}B / stack {:X}H",
+            "[asm8086] assembled ok — code {}B / data {}B / stack {:X}H",
             program.code_bytes,
-            program.data.len(),
+            program.data_bytes(),
             program.stack_size
         ));
         self.screen.system(&format!(
-            "[emu8086] entry CS:{:X} — press Run or Step",
+            "[asm8086] entry CS:{:X} — press Run or Step",
             0x100 + program.entry_index * 4
         ));
         self.program = Some(program);
@@ -428,6 +436,7 @@ impl Machine {
                 return self.snapshot();
             }
         }
+        self.cpu.writes.clear();
         self.exec_one(false);
         self.snapshot()
     }
@@ -440,11 +449,13 @@ impl Machine {
             self.message = "nothing to step back to".to_owned();
             return self.snapshot();
         };
+        self.cpu.writes.clear();
         for pair in entry.undo.chunks_exact(2).rev() {
             self.cpu.mem[pair[0] & 0xfffff] = pair[1] as u8;
             if self.cpu.writes.len() < 4096 {
                 self.cpu.writes.push(pair[0]);
             }
+            self.cpu.last_write = Some(pair[0]);
         }
         self.cpu.r = entry.regs;
         self.cpu.s = entry.segs;
@@ -453,6 +464,7 @@ impl Machine {
         self.cpu.cycles = entry.cycles;
         self.cpu.halted = entry.halted;
         self.cpu.line_ready = entry.line_ready;
+        self.cpu.alu = entry.alu;
         self.input = entry.input;
         if let Some(screen) = entry.screen {
             self.screen = screen;
@@ -472,6 +484,7 @@ impl Machine {
         if self.status != Status::Running {
             return self.snapshot();
         }
+        self.cpu.writes.clear();
         let deadline = Instant::now() + Duration::from_millis(11);
         for _ in 0..quota.min(100_000) {
             self.exec_one(true);
@@ -488,6 +501,7 @@ impl Machine {
                 let max = pending.max.max(1);
                 if code == 13 {
                     let base = pending.seg_addr;
+                    self.cpu.writes.clear();
                     self.cpu.wr8(base + 1, self.line_buffer.len() as u8);
                     for (index, value) in self.line_buffer.iter().copied().enumerate() {
                         self.cpu.wr8(base + 2 + index, value);
@@ -584,7 +598,7 @@ impl Machine {
                     })
                     .collect();
                 labels.sort_by_key(|label| label.offset);
-                (program.code_bytes, program.data.len(), labels)
+                (program.code_bytes, program.data_bytes(), labels)
             })
             .unwrap_or((0, 0, Vec::new()));
 
@@ -603,7 +617,15 @@ impl Machine {
             code_bytes,
             data_bytes,
             data_labels,
-            writes: self.cpu.drain_writes(),
+            // Not drained: every window polls, and each needs to see them.
+            writes: self.cpu.writes.clone(),
+            last_write: self.cpu.last_write,
+            data_seg: self.program.as_ref().map_or(super::assembler::DATA_SEG_VALUE as u16, Program::data_segment),
+            stack_top: self
+                .program
+                .as_ref()
+                .map_or(0x100, |program| if program.flat { 0x10000 } else { program.stack_size as u32 }),
+            alu: self.cpu.alu.clone(),
             screen_rev: self.screen.rev,
             errors: self.errors.clone(),
             dirty: self.dirty(),
@@ -691,7 +713,7 @@ impl Machine {
                 self.history.pop();
                 self.status = Status::Error;
                 self.message = message.clone();
-                self.screen.system(&format!("[emu8086] fault: {message}"));
+                self.screen.system(&format!("[asm8086] fault: {message}"));
             }
         }
     }
@@ -711,6 +733,7 @@ impl Machine {
             cycles: self.cpu.cycles,
             halted: self.cpu.halted,
             line_ready: self.cpu.line_ready,
+            alu: self.cpu.alu.clone(),
             undo: Vec::new(),
             input: self.input.clone(),
             screen: screen_touched.then(|| self.screen.clone()),
@@ -759,6 +782,29 @@ impl Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alu_record_follows_execution_and_step_back() {
+        let mut machine = Machine::new();
+        let start = machine.assemble(
+            ".code\nmov al, 200\nadd al, 100\nmov bl, 7\ndiv bl\ncmp al, 1\nshl al, 1\n",
+        );
+        assert!(start.alu.is_none());
+        machine.step();
+        let added = machine.step().alu.expect("ADD is recorded");
+        assert_eq!(added.op, "ADD");
+        assert_eq!(added.inputs.iter().map(|v| v.value).collect::<Vec<_>>(), [200, 100]);
+        assert_eq!(added.outputs[0].value, 44);
+        assert_eq!(added.flags_after & 1, 1, "carry out");
+        // MOV leaves the record alone.
+        assert_eq!(machine.step().alu.unwrap().op, "ADD");
+        let divided = machine.step().alu.unwrap();
+        assert_eq!(divided.outputs.iter().map(|v| v.value).collect::<Vec<_>>(), [6, 2]);
+        let compared = machine.step().alu.unwrap();
+        assert_eq!((compared.op.as_str(), compared.outputs[0].value), ("CMP", 5));
+        assert_eq!(machine.step().alu.unwrap().outputs[0].value, 12);
+        assert_eq!(machine.step_back().alu.unwrap().op, "CMP");
+    }
 
     #[test]
     fn machine_runs_program_and_reverses_a_step() {
@@ -882,5 +928,69 @@ end main"#;
     fn characters_outside_the_code_page_are_reported() {
         let errors = Machine::default().assemble(".data\nx db '€'\n").errors;
         assert!(errors[0].message.contains("code page 437"), "{}", errors[0].message);
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn every_snapshot_reports_what_the_last_step_wrote() {
+        let mut machine = Machine::new();
+        machine.assemble(".CODE\nMOV AX, 800H\nMOV DS, AX\nMOV BYTE PTR [5], 9\nNOP\n");
+        machine.step();
+        machine.step();
+        machine.step();
+        assert_eq!(machine.snapshot().writes, vec![0x8005]);
+        assert_eq!(machine.snapshot().writes, vec![0x8005]);
+        let after = machine.step();
+        assert_eq!((after.writes, after.last_write), (vec![], Some(0x8005)));
+    }
+}
+
+#[cfg(test)]
+mod flat_tests {
+    use super::*;
+
+    fn run(source: &str) -> (Snapshot, Machine) {
+        let mut machine = Machine::new();
+        machine.assemble(source);
+        machine.run();
+        let snapshot = machine.tick(1000);
+        (snapshot, machine)
+    }
+
+    #[test]
+    fn variables_may_follow_the_code_that_uses_them() {
+        let (snapshot, machine) = run("\
+.ORG 100h
+    mov dx, offset msg
+    mov ah, 9
+    int 21h
+    mov count, 7
+    call done
+    ret
+done: ret
+msg db 'hi$'
+count db 0
+");
+        assert_eq!(snapshot.errors, vec![]);
+        assert_eq!(snapshot.status, Status::Halted);
+        assert!(snapshot.screen.rows.iter().any(|row| row == "hi"), "{:?}", snapshot.screen.rows);
+        assert_eq!(snapshot.segs, vec![0x700; 4]);
+        assert_eq!(snapshot.data_seg, 0x700);
+        assert_eq!(snapshot.data_bytes, 4);
+        let count = snapshot.data_labels.iter().find(|l| l.name == "COUNT").unwrap().offset;
+        // After the code, as in a .com file.
+        assert_eq!(count, 0x100 + snapshot.code_bytes + 3);
+        assert_eq!(machine.memory_read(0x7000 + count, 1), [7]);
+    }
+
+    #[test]
+    fn org_is_accepted_beside_ordinary_segments() {
+        let mut machine = Machine::new();
+        let snapshot = machine.assemble(".MODEL SMALL\nORG 100h\n.DATA\nx DB 1\n.CODE\nORG 100h\nMOV AL, x\n");
+        assert_eq!((snapshot.errors, snapshot.data_seg), (vec![], 0x800));
     }
 }

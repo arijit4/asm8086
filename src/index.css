@@ -11,6 +11,8 @@
   --color-accent: var(--app-accent);
   --color-accent-fg: var(--app-accent-fg);
   --color-warn: var(--app-warn);
+  --color-written: var(--app-written);
+  --color-written-fg: var(--app-written-fg);
   --color-danger: var(--app-danger);
   --color-info: var(--app-info);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -29,6 +31,8 @@
   --app-accent: #34d399;
   --app-accent-fg: #05231a;
   --app-warn: #fbbf24;
+  --app-written: #f472b6;
+  --app-written-fg: #2a0516;
   --app-danger: #f87171;
   --app-info: #60a5fa;
   --editor-font-size: 13px;
@@ -56,6 +60,8 @@ html[data-theme="light"] {
   --app-accent: #047857;
   --app-accent-fg: #ffffff;
   --app-warn: #b45309;
+  --app-written: #db2777;
+  --app-written-fg: #ffffff;
   --app-danger: #dc2626;
   --app-info: #2563eb;
 
@@ -224,6 +230,11 @@ input[type="range"].slider::-moz-range-thumb {
   background: var(--app-hover);
   color: var(--app-text);
 }
+.cm-completionDetail {
+  margin-left: 1.5em;
+  color: var(--app-faint);
+  font-style: normal;
+}
 .cm-completionMatchedText {
   color: var(--app-accent);
   text-decoration: none !important;
@@ -257,27 +268,87 @@ input[type="range"].slider::-moz-range-thumb {
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
 }
-.cm-panel.cm-search {
-  padding: 6px 10px !important;
+/* Find and replace. CodeMirror's own theme styles these with two classes, so
+   each rule here needs more than that to win. */
+.cm-editor .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px; /* the spacer below doubles the row gap */
+  padding: 8px 36px 8px 10px;
 }
-.cm-panel input[type="text"],
-.cm-panel button {
-  background: var(--app-bg);
-  background-image: none;
+/* Replace goes on its own row. The library separates the two with a <br>,
+   which doesn't break a flex line, so a full-width spacer does it instead. */
+.cm-editor .cm-panel.cm-search::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+.cm-editor .cm-panel.cm-search :is([name="replace"], [name="replaceAll"]) {
+  order: 2;
+}
+.cm-editor .cm-panel.cm-search .cm-textfield,
+.cm-editor .cm-panel.cm-search .cm-button {
+  height: 28px;
+  margin: 0;
   border: 1px solid var(--app-border);
   border-radius: 6px;
+  background: var(--app-bg);
   color: var(--app-text);
+  font-family: inherit;
   font-size: 12px;
-  padding: 3px 8px;
+  outline: none;
 }
-.cm-panel.cm-search label {
+.cm-editor .cm-panel.cm-search .cm-textfield {
+  width: 240px;
+  padding: 0 8px;
+}
+.cm-editor .cm-panel.cm-search .cm-textfield::placeholder {
+  color: var(--app-faint);
+}
+.cm-editor .cm-panel.cm-search .cm-textfield:focus {
+  border-color: var(--app-accent);
+}
+.cm-editor .cm-panel.cm-search .cm-button {
+  padding: 0 10px;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+.cm-editor .cm-panel.cm-search .cm-button:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+.cm-editor .cm-panel.cm-search .cm-button:focus-visible {
+  border-color: var(--app-accent);
+}
+.cm-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 0 4px;
   color: var(--app-muted);
   font-size: 12px;
+  cursor: pointer;
 }
-.cm-panel [name="close"] {
+.cm-editor .cm-panel.cm-search input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--app-accent);
+}
+.cm-editor .cm-panel.cm-search [name="close"] {
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
   border: none;
+  border-radius: 6px;
   background: transparent;
   color: var(--app-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+.cm-editor .cm-panel.cm-search [name="close"]:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 .cm-vim-panel input {
   background: transparent;

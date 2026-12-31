@@ -64,6 +64,13 @@ export default function Diagram({ alu, snap, active }: { alu: AluOp; snap: Snaps
     </g>
   );
 
+  // With no data to move, the BIU is fetching the next instruction.
+  const address = snap.bus?.address ?? (snap.segs[1] * 16 + snap.ipAddr) & 0xfffff;
+  const [low, high] = snap.queue;
+  const data = snap.bus
+    ? hex(snap.bus.data, snap.bus.bits / 4)
+    : high !== undefined ? hex(low | (high << 8), 4) : low !== undefined ? hex(low, 2) : "—";
+
   const operands = alu.inputs.filter((entry) => entry.place?.kind !== "flag").slice(0, 2);
 
   return (
@@ -143,7 +150,7 @@ export default function Diagram({ alu, snap, active }: { alu: AluOp; snap: Snaps
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <g key={i}>
           <rect x={488 + i * 22} y="364" width="22" height="26" {...box("queue")} />
-          {label(499 + i * 22, 381, String(i + 1), MUTED, 10)}
+          {label(499 + i * 22, 381, snap.queue[i] === undefined ? "--" : hex(snap.queue[i], 2), snap.queue[i] === undefined ? MUTED : TEXT, 10)}
         </g>
       ))}
       {label(554, 404, "Instruction queue", on("queue") ? ACCENT : MUTED, 10)}
@@ -160,8 +167,9 @@ export default function Diagram({ alu, snap, active }: { alu: AluOp; snap: Snaps
       {label(675, 190, "Bus", on("bus-control") ? ACCENT : MUTED, 10, true)}
       {label(675, 204, "control", on("bus-control") ? ACCENT : MUTED, 10, true)}
       {label(675, 218, "logic", on("bus-control") ? ACCENT : MUTED, 10, true)}
-      {label(630, 16, "A (20)", on("path:address") ? ACCENT : MUTED, 10)}
+      {label(600, 16, `A (20)  ${hex(address, 5)}`, on("path:address") ? ACCENT : TEXT, 10)}
       {label(615, 188, "D (16)", on("path:data") ? ACCENT : MUTED, 10)}
+      {label(615, 210, data, on("path:data") ? ACCENT : TEXT, 10, true)}
     </svg>
   );
 }

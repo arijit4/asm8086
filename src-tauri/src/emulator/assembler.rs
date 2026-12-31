@@ -2,6 +2,7 @@
 //! emulator frontend.
 
 use super::charset;
+use super::encoder::encode;
 use super::macros;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -114,6 +115,8 @@ pub struct Instruction {
     pub line: usize,
     pub addr: u16,
     pub size: u8,
+    /// Its machine code, `size` bytes long.
+    pub bytes: Vec<u8>,
     pub raw: String,
 }
 
@@ -867,6 +870,40 @@ fn flatten(lines: &[macros::SourceLine]) -> Option<(Vec<macros::SourceLine>, usi
     Some((data, definitions))
 }
 
+/// Gives every instruction its machine code and address, and returns the size of
+/// the whole. A branch's size depends on how far it goes, so this repeats until
+/// none has to grow.
+fn lay_out(instructions: &mut [Instruction]) -> usize {
+    loop {
+        let mut next = CODE_BASE;
+        let mut addresses: Vec<u16> = instructions
+            .iter_mut()
+            .map(|ins| {
+                ins.addr = next;
+                next = next.wrapping_add(ins.size.into());
+                ins.addr
+            })
+            .collect();
+        // A label may sit after the last instruction.
+        addresses.push(next);
+        let mut grew = false;
+        for ins in instructions.iter_mut() {
+            let target = match ins.ops.first() {
+                Some(Operand::Label { target, .. }) if BRANCHES.contains(&ins.op.as_str()) => {
+                    addresses.get(*target as usize).copied()
+                }
+                _ => None,
+            };
+            ins.bytes = encode(ins, ins.addr, target);
+            grew |= ins.bytes.len() > ins.size.into();
+            ins.size = ins.size.max(ins.bytes.len() as u8);
+        }
+        if !grew {
+            return usize::from(next.wrapping_sub(CODE_BASE));
+        }
+    }
+}
+
 pub fn assemble(source: &str) -> Program {
     // Variables of a flat program sit after its code, whose size isn't known
     // until it has been assembled once.
@@ -1156,6 +1193,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     line: line_no,
                     addr: 0,
                     size: 0,
+                    bytes: Vec::new(),
                     raw: text.clone(),
                 });
                 return Ok(());
@@ -1211,23 +1249,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
             }
         }
     }
-    let mut addr = CODE_BASE as u32;
-    for ins in &mut instructions {
-        let mut size = 2u32;
-        for operand in &ins.ops {
-            match operand {
-                Operand::Imm { value } => size += if (-128..=255).contains(value) { 1 } else { 2 },
-                Operand::Mem { disp, base, .. } => {
-                    size += 2 + if *disp != 0 || *base == Some(5) { 2 } else { 0 }
-                }
-                _ => {}
-            }
-        }
-        size = size.clamp(2, 8);
-        ins.addr = addr as u16;
-        ins.size = size as u8;
-        addr += size;
-    }
+    let code_bytes = lay_out(&mut instructions);
     let mut label_list: Vec<Label> = data_labels
         .iter()
         .map(|(name, label)| Label {
@@ -1248,7 +1270,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
         label_list,
         stack_size,
         entry_index,
-        code_bytes: (addr - CODE_BASE as u32) as usize,
+        code_bytes,
         flat,
     }
 }

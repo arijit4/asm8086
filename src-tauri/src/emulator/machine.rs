@@ -5,12 +5,14 @@ use std::time::{Duration, Instant};
 use super::charset;
 use super::{
     assembler::{AsmError, Program, assemble},
-    cpu::{CPU, CpuError, InputKind, IoBridge, NeedInput},
+    cpu::{BusAccess, CPU, CpuError, InputKind, IoBridge, NeedInput},
 };
 
 const HISTORY_LIMIT: usize = 4000;
 const HISTORY_MAX_SPEED: u32 = 25_000;
 const MAX_SCREEN_ROWS: usize = 2000;
+/// Bytes the 8086 prefetches.
+const QUEUE_BYTES: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,6 +54,12 @@ pub struct DataLabelView {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct QueuedInstruction {
+    pub op: String,
+    pub bytes: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub status: Status,
@@ -73,6 +81,8 @@ pub struct Snapshot {
     /// Offset in SS just past the stack as the program declared it.
     pub stack_top: u32,
     pub alu: Option<AluOp>,
+    pub bus: Option<BusAccess>,
+    pub queue: Vec<u8>,
     pub screen_rev: u64,
     pub errors: Vec<AsmError>,
     pub dirty: bool,
@@ -275,6 +285,7 @@ struct HistoryEntry {
     halted: bool,
     line_ready: bool,
     alu: Option<AluOp>,
+    bus: Option<BusAccess>,
     undo: Vec<usize>,
     input: Vec<u8>,
     screen: Option<Screen>,
@@ -387,7 +398,7 @@ impl Machine {
         ));
         self.screen.system(&format!(
             "[asm8086] entry CS:{:X} — press Run or Step",
-            0x100 + program.entry_index * 4
+            program.instructions.get(program.entry_index).map_or(0x100, |ins| ins.addr)
         ));
         self.program = Some(program);
         self.trace_initial = self.trace_entry(None, "Initial state".to_owned());
@@ -469,6 +480,7 @@ impl Machine {
         self.cpu.halted = entry.halted;
         self.cpu.line_ready = entry.line_ready;
         self.cpu.alu = entry.alu;
+        self.cpu.bus.set(entry.bus);
         self.input = entry.input;
         if let Some(screen) = entry.screen {
             self.screen = screen;
@@ -632,6 +644,8 @@ impl Machine {
                 .as_ref()
                 .map_or(0x100, |program| if program.flat { 0x10000 } else { program.stack_size as u32 }),
             alu: self.cpu.alu.clone(),
+            bus: self.cpu.bus.get(),
+            queue: self.queue(),
             screen_rev: self.screen.rev,
             errors: self.errors.clone(),
             dirty: self.dirty(),
@@ -642,6 +656,20 @@ impl Machine {
             screen: self.screen.snapshot(),
             trace_session: self.trace_session,
         }
+    }
+
+    /// The bytes from CS:IP on, in address order as the 8086 prefetches them.
+    fn queue(&self) -> Vec<u8> {
+        let Some(program) = self.program.as_ref() else {
+            return Vec::new();
+        };
+        program
+            .instructions
+            .iter()
+            .skip(self.cpu.ip)
+            .flat_map(|ins| ins.bytes.iter().copied())
+            .take(QUEUE_BYTES)
+            .collect()
     }
 
     fn trace_entry(&self, line: Option<usize>, instruction: String) -> TraceEntry {
@@ -740,6 +768,7 @@ impl Machine {
             halted: self.cpu.halted,
             line_ready: self.cpu.line_ready,
             alu: self.cpu.alu.clone(),
+            bus: self.cpu.bus.get(),
             undo: Vec::new(),
             input: self.input.clone(),
             screen: screen_touched.then(|| self.screen.clone()),
@@ -1001,5 +1030,29 @@ count db 0
         let mut machine = Machine::new();
         let snapshot = machine.assemble(".MODEL SMALL\nORG 100h\n.DATA\nx DB 1\n.CODE\nORG 100h\nMOV AL, x\n");
         assert_eq!((snapshot.errors, snapshot.data_seg), (vec![], 0x800));
+    }
+}
+
+#[cfg(test)]
+mod bus_tests {
+    use super::*;
+
+    #[test]
+    fn bus_and_queue_follow_stepping() {
+        let mut machine = Machine::new();
+        machine.assemble("org 100h\nmov ax, 1234h\nmov [200h], ax\nadd ax, [200h]\nnop\n");
+        assert_eq!(machine.snapshot().queue, [0xb8, 0x34, 0x12, 0xa3, 0x00, 0x02]);
+        assert!(machine.step().bus.is_none());
+
+        let written = machine.step();
+        let bus = written.bus.expect("a write");
+        assert_eq!((bus.data, bus.bits, bus.write), (0x1234, 16, true));
+        assert_eq!(bus.address as usize & 0xffff, (usize::from(written.segs[3]) * 16 + 0x200) & 0xffff);
+        assert_eq!(written.queue, [0x03, 0x06, 0x00, 0x02, 0x90]);
+
+        let read = machine.step().bus.expect("a read");
+        assert_eq!((read.data, read.write), (0x1234, false));
+        assert!(machine.step().bus.is_none());
+        assert!(!machine.step_back().bus.expect("restored").write);
     }
 }

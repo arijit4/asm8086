@@ -2,6 +2,7 @@ use crate::emulator::alu::AluOp;
 use crate::emulator::assembler::{EMU, Instruction, Operand, Program};
 use chrono::{Datelike, Local, Timelike};
 use serde::Serialize;
+use std::cell::Cell;
 use std::fmt;
 
 pub const CF: u8 = 0;
@@ -93,6 +94,15 @@ pub trait IoBridge {
     fn system_message(&mut self, msg: &str);
 }
 
+/// One transfer between the processor and memory.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct BusAccess {
+    pub address: u32,
+    pub data: u16,
+    pub bits: u8,
+    pub write: bool,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CPU {
     /// AX, CX, DX, BX, SP, BP, SI, DI.
@@ -114,6 +124,9 @@ pub struct CPU {
     pub undo_log: Vec<usize>,
     /// The latest arithmetic or logic operation since reset.
     pub alu: Option<AluOp>,
+    /// The last data transfer of the latest instruction, if it touched memory.
+    /// A `Cell` because reads only borrow the CPU.
+    pub bus: Cell<Option<BusAccess>>,
     pub program: Option<Program>,
     next_ip: usize,
     branched: bool,
@@ -141,6 +154,7 @@ impl CPU {
             recording: false,
             undo_log: Vec::new(),
             alu: None,
+            bus: Cell::new(None),
             program: None,
             next_ip: 0,
             branched: false,
@@ -165,6 +179,7 @@ impl CPU {
         self.line_ready = false;
         self.undo_log.clear();
         self.alu = None;
+        self.bus.set(None);
         if program.flat {
             // As in a .com file: one segment, and a `RET` from the top level exits.
             self.s = [EMU.cs_init; 4];
@@ -224,12 +239,21 @@ impl CPU {
         (((segment as usize) << 4).wrapping_add(offset as usize)) & 0x000f_ffff
     }
 
+    fn on_bus(&self, address: usize, data: u16, bits: u8, write: bool) {
+        let address = (address & 0x000f_ffff) as u32;
+        self.bus.set(Some(BusAccess { address, data, bits, write }));
+    }
+
     pub fn rd8(&self, address: usize) -> u8 {
-        self.mem[address & 0x000f_ffff]
+        let value = self.mem[address & 0x000f_ffff];
+        self.on_bus(address, value.into(), 8, false);
+        value
     }
 
     pub fn rd16(&self, address: usize) -> u16 {
-        self.rd8(address) as u16 | ((self.rd8(address + 1) as u16) << 8)
+        let value = self.rd8(address) as u16 | ((self.rd8(address + 1) as u16) << 8);
+        self.on_bus(address, value, 16, false);
+        value
     }
 
     pub fn wr8(&mut self, address: usize, value: u8) {
@@ -239,6 +263,7 @@ impl CPU {
             self.undo_log.push(self.mem[address] as usize);
         }
         self.mem[address] = value;
+        self.on_bus(address, value.into(), 8, true);
         self.last_write = Some(address);
         if self.writes.len() < WRITE_LIMIT {
             self.writes.push(address);
@@ -248,6 +273,7 @@ impl CPU {
     pub fn wr16(&mut self, address: usize, value: u16) {
         self.wr8(address, value as u8);
         self.wr8(address + 1, (value >> 8) as u8);
+        self.on_bus(address, value, 16, true);
     }
 
     pub fn mem_offset(&self, operand: &Operand) -> Option<u16> {
@@ -297,9 +323,14 @@ impl CPU {
         self.branched = false;
         self.cycles += 1;
         let alu = self.alu_before(&ins);
+        // Reading the operands for the ALU view is not a transfer of the program's.
+        self.bus.set(None);
         self.exec(&ins, io)?;
         if let Some(record) = alu {
+            // Nor is reading the result back.
+            let bus = self.bus.get();
             self.alu_after(&ins, record);
+            self.bus.set(bus);
         }
         self.ip = if self.branched {
             self.next_ip
@@ -1846,6 +1877,7 @@ mod tests {
             line: 1,
             addr: 0x100,
             size: 4,
+            bytes: Vec::new(),
             raw: "MOV BYTE PTR [0], AX".into(),
         };
         assert_eq!(cpu.operand_size(&instruction), Ok(16));

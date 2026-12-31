@@ -31,6 +31,14 @@ export interface AluOp {
   flagsAfter: number;
 }
 
+/** One transfer between the processor and memory. */
+export interface BusAccess {
+  address: number;
+  data: number;
+  bits: number;
+  write: boolean;
+}
+
 export interface Snapshot {
   status: Status;
   regs: number[];
@@ -51,6 +59,10 @@ export interface Snapshot {
   /** offset in SS just past the stack as the program declared it */
   stackTop: number;
   alu: AluOp | null;
+  /** `null` when the latest instruction touched no data in memory */
+  bus: BusAccess | null;
+  /** the machine code from CS:IP on, up to the six bytes the 8086 prefetches */
+  queue: number[];
   screenRev: number;
   errors: AsmError[];
   dirty: boolean;
@@ -99,6 +111,8 @@ const emptySnapshot = (): Snapshot => ({
   dataSeg: 0x0800,
   stackTop: 0x100,
   alu: null,
+  bus: null,
+  queue: [],
   screenRev: 0,
   errors: [],
   dirty: false,

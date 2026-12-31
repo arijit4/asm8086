@@ -117,18 +117,19 @@ export default function App() {
   const openingRef = useRef(new Map<ToolWindow, Promise<void>>());
 
   /** Opens a window or brings it forward; asked twice at once, it still opens only one. */
-  const createNativeToolWindow = (name: ToolWindow): Promise<void> => {
+  const createNativeToolWindow = (name: ToolWindow, keepMinimized = false): Promise<void> => {
     const opening = openingRef.current.get(name);
     if (opening) return opening;
-    const created = openNativeToolWindow(name).finally(() => openingRef.current.delete(name));
+    const created = openNativeToolWindow(name, keepMinimized).finally(() => openingRef.current.delete(name));
     openingRef.current.set(name, created);
     return created;
   };
 
-  const openNativeToolWindow = async (name: ToolWindow) => {
+  const openNativeToolWindow = async (name: ToolWindow, keepMinimized: boolean) => {
     const label = `${name.toLowerCase()}-tool`;
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
+      if (keepMinimized && (await existing.isMinimized())) return;
       await existing.unminimize();
       await existing.setFocus();
       return;
@@ -198,9 +199,9 @@ export default function App() {
     setToolWindows(Array.from(toolWindowsRef.current.values()));
   };
 
-  const openToolWindow = (name: ToolWindow) => {
+  const openToolWindow = (name: ToolWindow, keepMinimized = false) => {
     if (isTauri()) {
-      void createNativeToolWindow(name).catch((error: unknown) => {
+      void createNativeToolWindow(name, keepMinimized).catch((error: unknown) => {
         console.error(`Unable to open the ${name} window.`, error);
         notify(`Couldn't open the ${name} window.`, true);
       });
@@ -518,7 +519,7 @@ export default function App() {
       ws.pin(ws.currentId());
       loadProgram(ws.currentId());
       sessionRef.current = await machine.assemble();
-      if (sessionRef.current) openToolWindow("CPU");
+      if (sessionRef.current) openToolWindow("CPU", true);
     } catch (error) {
       console.error("Unable to assemble the program.", error);
       notify("Couldn't assemble the program.", true);
@@ -529,7 +530,7 @@ export default function App() {
   onAssembleRef.current = onAssemble;
 
   /** `id` is the file to run; the CPU window resumes the one already loaded. */
-  const onRun = async (id = ws.currentId()) => {
+  const onRun = async (id = ws.currentId(), keepCpuMinimized = false) => {
     try {
       ws.pin(id);
       loadProgram(id);
@@ -537,7 +538,7 @@ export default function App() {
       const status = machine.snapshot().status;
       if ((machine.dirty || status === "halted" || status === "error") && !(await machine.assemble())) return;
       sessionRef.current = true;
-      openToolWindow("CPU");
+      openToolWindow("CPU", keepCpuMinimized);
       if (containsConsoleIo(code)) {
         openToolWindow("Console");
       } else if (isTauri()) {
@@ -564,7 +565,7 @@ export default function App() {
     switch (action) {
       case "toggle":
         if (machine.snapshot().status === "running") await machine.pause();
-        else await onRun(sessionRef.current ? programRef.current : undefined);
+        else await onRun(sessionRef.current ? programRef.current : undefined, true);
         break;
       case "assemble":
         await onAssemble();
@@ -573,7 +574,7 @@ export default function App() {
         const id = sessionRef.current ? programRef.current : ws.currentId();
         loadProgram(id);
         // Assembling starts over, and picks up any edits.
-        if (await machine.assemble()) await onRun(id);
+        if (await machine.assemble()) await onRun(id, true);
         break;
       }
       case "slower":

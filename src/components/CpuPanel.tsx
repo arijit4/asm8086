@@ -169,7 +169,7 @@ function PairTable({
   onInspect,
 }: {
   title: string;
-  rows: Array<{ name: string; value: number; accent?: boolean }>;
+  rows: Array<{ name: string; value: number }>;
   changeKey: number;
   onInspect: (name: string) => void;
 }) {
@@ -185,14 +185,7 @@ function PairTable({
       <tbody>
         {rows.map((r) => (
           <tr key={r.name} className="border-t border-line hover:bg-hover">
-            <td
-              className={cn(
-                "py-1 text-left font-bold tracking-wider",
-                r.accent ? "text-accent" : "text-muted"
-              )}
-            >
-              {r.name}
-            </td>
+            <td className="py-1 text-left font-bold tracking-wider text-accent">{r.name}</td>
             <td className="py-1 text-right">
               <Inspect name={r.name} onInspect={onInspect}>
                 <Cell value={r.value} mode="hex" changeKey={changeKey} suffix="h" />
@@ -487,7 +480,7 @@ export default function CpuPanel({
               onInspect={setInspected}
               rows={[
                 { name: "CS", value: s[1] },
-                { name: "DS", value: s[3], accent: true },
+                { name: "DS", value: s[3] },
                 { name: "ES", value: s[0] },
                 { name: "SS", value: s[2] },
               ]}
@@ -500,7 +493,7 @@ export default function CpuPanel({
               changeKey={changeKey}
               onInspect={setInspected}
               rows={[
-                { name: "IP", value: snap.ipAddr, accent: true },
+                { name: "IP", value: snap.ipAddr },
                 { name: "SP", value: r[4] },
                 { name: "BP", value: r[5] },
                 { name: "SI", value: r[6] },

@@ -147,6 +147,16 @@ npx tauri dev        # run the app
 npm test             # emulator tests
 ```
 
+## macOS
+
+No Mac is needed: [.github/workflows/macos.yml](.github/workflows/macos.yml) builds on GitHub's macOS machines.
+
+- **To try a build:** open **Actions → macOS → Run workflow** on GitHub. The finished run has an `asm8086-macos` download with the `.dmg` and a screenshot of the running app.
+- **For releases:** publishing a release starts the same build and attaches the `.dmg` to it. Create the release as a draft, attach the Windows files and `latest.json`, then publish.
+- **For in-app updates on macOS:** under **Settings → Secrets and variables → Actions**, add `TAURI_SIGNING_PRIVATE_KEY` (the contents of `asm8086.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+The app is not notarized by Apple, so macOS blocks it on first launch. Users can allow it under **System Settings → Privacy & Security → Open Anyway**.
+
 ## Releasing
 
 Updates must be signed. Set up a key once:

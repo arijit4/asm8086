@@ -1,0 +1,100 @@
+name: macOS
+
+# Run by hand to try a build, or automatically when a release is published, which
+# adds the macOS files to that release.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Test the emulator
+        run: npm test
+
+      # One app for both Apple silicon and Intel. Update files are made only when
+      # the signing key is in the repository's secrets.
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          args=(--target universal-apple-darwin)
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            args+=(--config src-tauri/tauri.release.conf.json)
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            echo "::warning::No signing key: built without in-app update files."
+          fi
+          npx tauri build "${args[@]}"
+
+      - name: Collect the files
+        run: |
+          version=$(node -p "require('./package.json').version")
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir out
+          cp "$bundle"/dmg/*.dmg out/
+          if [ -f "$bundle/macos/asm8086.app.tar.gz" ]; then
+            cp "$bundle/macos/asm8086.app.tar.gz" "out/asm8086_${version}_universal.app.tar.gz"
+            cp "$bundle/macos/asm8086.app.tar.gz.sig" "out/asm8086_${version}_universal.app.tar.gz.sig"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Launches the built app, to catch a crash on start and to show what it
+      # looks like to someone without a Mac.
+      - name: Check that the app starts
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/asm8086.app
+          codesign --verify --deep --strict "$app"
+          open "$app"
+          sleep 20
+          pgrep -f "asm8086.app/Contents/MacOS" || { echo "::error::The app is not running."; exit 1; }
+          screencapture -x out/screenshot.png || echo "::warning::No screenshot."
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: asm8086-macos
+          path: out/
+
+      - name: Add to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Release $TAG does not match version $VERSION in package.json."
+            exit 1
+          fi
+          gh release upload "$TAG" out/*.dmg --clobber
+          archive="asm8086_${VERSION}_universal.app.tar.gz"
+          if [ -f "out/$archive" ]; then
+            gh release upload "$TAG" "out/$archive" "out/$archive.sig" --clobber
+            gh release download "$TAG" --pattern latest.json
+            url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive"
+            node scripts/macos-manifest.mjs latest.json "$url" "out/$archive.sig"
+            gh release upload "$TAG" latest.json --clobber
+          fi

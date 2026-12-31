@@ -43,7 +43,7 @@ export interface Snapshot {
   cycles: number;
   codeBytes: number;
   dataBytes: number;
-  dataLabels: Array<{ name: string; offset: number }>;
+  dataLabels: Array<{ name: string; offset: number; size: number; type: string }>;
   writes: number[];
   lastWrite: number | null;
   /** segment the variables were assembled into */

@@ -94,15 +94,63 @@ function Walkthrough({ alu, snap, children }: { alu: AluOp; snap: Snapshot; chil
   );
 }
 
+/** What the steps will cover, before there is an operation to describe. */
+const COMING: Array<[title: string, text: string]> = [
+  ["Decode", "the control system reads the instruction from the queue."],
+  ["Load operands", "values arrive from registers, memory or the instruction."],
+  ["Execute", "the ALU works out the result and sets the flags."],
+  ["Write back", "the result goes to its destination."],
+];
+
+const EXAMPLES = ["ADD AX, BX", "SUB CL, 5", "AND AL, 0Fh", "INC SI", "MUL BL", "SHL DX, 1", "CMP AX, 10"];
+
+/** The diagram at rest, with the registers as they are now. */
+function Placeholder({ snap }: { snap: Snapshot }) {
+  const resting: AluOp = { op: "idle", line: 0, cycle: 0, inputs: [], outputs: [], flagsBefore: snap.flags, flagsAfter: snap.flags };
+  return (
+    <section className="flex h-full min-h-0 flex-col">
+      <header className="flex shrink-0 items-baseline gap-3 border-b border-line px-3 py-2 font-mono text-xs">
+        <b className="text-sm text-fg">ALU</b>
+        <span className="text-muted">waiting for an operation</span>
+      </header>
+      <div className="alu-body">
+        <div className="alu-layout">
+          <div className="alu-diagram">
+            <Diagram alu={resting} snap={snap} active={new Set()} />
+          </div>
+          <div className="alu-details">
+            <h2 className="mt-3 text-sm font-semibold text-fg">No arithmetic or logic instruction yet</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Run or step (Ctrl+L) a program. When an instruction uses the ALU, its path lights up on the diagram.
+            </p>
+            <ul className="mt-2 flex flex-wrap gap-1 font-mono text-[11px] text-muted" aria-label="Examples">
+              {EXAMPLES.map((example) => (
+                <li key={example} className="rounded border border-line px-1.5 py-0.5">
+                  {example}
+                </li>
+              ))}
+            </ul>
+            <ol className="mt-3 space-y-1">
+              {COMING.map(([title, text], i) => (
+                <li key={title} className="flex gap-2.5 rounded-md border border-dashed border-line px-2.5 py-1.5 text-xs leading-relaxed text-faint">
+                  <span className="font-mono font-bold">{i + 1}</span>
+                  <span>
+                    <b className="text-muted">{title}: </b>
+                    {text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function AluPanel({ snap }: { snap: Snapshot }) {
   const alu = snap.alu;
-  if (!alu) {
-    return (
-      <p className="p-4 text-center text-xs text-faint">
-        No arithmetic or logic instruction has run yet. Step through a program to see its operands and result here.
-      </p>
-    );
-  }
+  if (!alu) return <Placeholder snap={snap} />;
 
   return (
     <section className="flex h-full min-h-0 flex-col">

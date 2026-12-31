@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Binary, Flag, Gauge, Minus, Pause, Play, Plus, RotateCcw, StepBack, StepForward } from "lucide-react";
+import { Calculator, Flag, Layers, ListTree, MemoryStick, Pause, Play, RotateCcw, StepBack, StepForward, Terminal } from "lucide-react";
 import type { Snapshot } from "../emulator/machine";
 import { showContextMenu } from "../contextMenu";
-import { cn, CPU_TOOLS, fmtSpeed, hex, groupBin, type CpuToolName } from "../utils";
+import { cn, CPU_TOOLS, fmtCount, hex, groupBin, type CpuToolName } from "../utils";
 import ValueDialog, { type ValueBits } from "./ValueDialog";
 
 /* Highlight a value only when it changed in the latest machine snapshot. */
@@ -224,19 +224,33 @@ const FLAG_DEFS: Array<{ name: string; bit: number; full: string }> = [
   { name: "CF", bit: 0, full: "Carry Flag" },
 ];
 
+/**
+ * Each line between two flags is drawn once, by the cell on its left, and takes
+ * the highlight if either neighbour is set. With collapsed borders the plain
+ * line of an unset neighbour would win over part of a highlighted outline.
+ */
+function flagBorders(flags: number, index: number) {
+  const isOn = (i: number) => i < FLAG_DEFS.length && !!((flags >> FLAG_DEFS[i].bit) & 1);
+  return cn(
+    "border-b border-r border-line first:border-l",
+    isOn(index) ? "border-accent/40" : isOn(index + 1) && "border-r-accent/40"
+  );
+}
+
 function FlagTable({ flags, changeKey, onInspect }: { flags: number; changeKey: number; onInspect: (name: string) => void }) {
   return (
-    <table className="cpu-flags w-full table-fixed border-collapse text-center font-mono">
+    <table className="w-full table-fixed border-separate border-spacing-0 text-center font-mono">
       <thead>
         <tr>
-          {FLAG_DEFS.map((f) => {
+          {FLAG_DEFS.map((f, i) => {
             const on = (flags >> f.bit) & 1;
             return (
               <th
                 key={f.name}
                 className={cn(
-                  "cursor-help border border-line py-1 text-[10px] font-bold tracking-wider",
-                  on ? "border-accent/40 bg-accent/10 text-accent" : "bg-bg text-faint"
+                  "cursor-help border-t py-1 text-[10px] font-bold tracking-wider",
+                  flagBorders(flags, i),
+                  on ? "bg-accent/10 text-accent" : "bg-bg text-faint"
                 )}
               >
                 {f.name}
@@ -247,9 +261,9 @@ function FlagTable({ flags, changeKey, onInspect }: { flags: number; changeKey: 
       </thead>
       <tbody>
         <tr>
-          {FLAG_DEFS.map((f) => {
+          {FLAG_DEFS.map((f, i) => {
             const on = (flags >> f.bit) & 1;
-            return <FlagCell key={f.name} name={f.name} on={on} changeKey={changeKey} onInspect={onInspect} />;
+            return <FlagCell key={f.name} name={f.name} on={on} borders={flagBorders(flags, i)} changeKey={changeKey} onInspect={onInspect} />;
           })}
         </tr>
       </tbody>
@@ -260,11 +274,13 @@ function FlagTable({ flags, changeKey, onInspect }: { flags: number; changeKey: 
 function FlagCell({
   name,
   on,
+  borders,
   changeKey,
   onInspect,
 }: {
   name: string;
   on: number;
+  borders: string;
   changeKey: number;
   onInspect: (name: string) => void;
 }) {
@@ -272,8 +288,9 @@ function FlagCell({
   return (
     <td
       className={cn(
-        "border border-line py-1 text-[12px] font-semibold",
-        on ? "border-accent/40 bg-accent/10" : "bg-bg"
+        "py-1 text-[12px] font-semibold",
+        borders,
+        on ? "bg-accent/10" : "bg-bg"
       )}
     >
       <Inspect name={name} onInspect={onInspect}>
@@ -290,6 +307,23 @@ function FlagCell({
     </td>
   );
 }
+
+const TOOL_ICONS: Record<CpuToolName, typeof Terminal> = {
+  Console: Terminal,
+  Memory: MemoryStick,
+  Trace: ListTree,
+  Stack: Layers,
+  ALU: Calculator,
+};
+
+const STATUS_DOT: Record<Snapshot["status"], string> = {
+  idle: "bg-faint",
+  running: "bg-accent animate-pulse",
+  paused: "bg-warn",
+  waiting: "bg-warn animate-pulse",
+  halted: "bg-muted",
+  error: "bg-danger",
+};
 
 /* ---------------- panel ---------------- */
 
@@ -363,108 +397,82 @@ export default function CpuPanel({
       }
       className="flex h-full w-full min-h-0 flex-col overflow-hidden"
     >
-      <header className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-        {running ? (
-          <button
-            type="button"
-            onClick={onPause}
-            disabled={!onPause}
-            title="Pause"
-            className="flex h-7 items-center gap-1 rounded border border-warn/40 px-2 font-mono text-[11px] text-warn enabled:hover:bg-warn/15 disabled:opacity-40"
-          >
-            <Pause size={10} /> Pause
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+        <button
+          type="button"
+          onClick={running ? onPause : onRun}
+          disabled={running ? !onPause : !onRun || waiting}
+          title={running ? "Pause (Ctrl+Space)" : "Run (Ctrl+Space)"}
+          className={cn(
+            "flex h-8 w-24 items-center justify-center gap-1.5 rounded-md border text-xs font-semibold disabled:opacity-40",
+            running ? "border-warn/40 text-warn enabled:hover:bg-warn/15" : "border-accent/40 bg-accent/10 text-accent enabled:hover:bg-accent/20"
+          )}
+        >
+          {running ? <Pause size={12} /> : <Play size={12} />}
+          {running ? "Pause" : snap.status === "paused" ? "Resume" : "Run"}
+        </button>
+        <div className="flex divide-x divide-line overflow-hidden rounded-md border border-line">
+          <button type="button" onClick={onStepBack} disabled={!onStepBack || running || waiting || !snap.canStepBack} title="Step back (Ctrl+H)" aria-label="Step back" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
+            <StepBack size={13} />
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onRun}
-            disabled={!onRun || waiting}
-            title={snap.status === "paused" ? "Resume" : "Run"}
-            className="flex h-7 items-center gap-1 rounded border border-accent/40 px-2 font-mono text-[11px] text-accent enabled:hover:bg-accent/10 disabled:opacity-40"
-          >
-            <Play size={10} /> {snap.status === "paused" ? "Resume" : "Run"}
+          <button type="button" onClick={onStep} disabled={!onStep || running || waiting} title="Step (Ctrl+L)" aria-label="Step" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
+            <StepForward size={13} />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onStepBack}
-          disabled={!onStepBack || running || waiting || !snap.canStepBack}
-          title="Step back" aria-label="Step back"
-          className="grid h-7 w-7 place-items-center rounded border border-line text-muted enabled:hover:text-fg disabled:opacity-40"
-        >
-          <StepBack size={11} />
-        </button>
-        <button
-          type="button"
-          onClick={onStep}
-          disabled={!onStep || running || waiting}
-          title="Step" aria-label="Step"
-          className="grid h-7 w-7 place-items-center rounded border border-line text-muted enabled:hover:text-fg disabled:opacity-40"
-        >
-          <StepForward size={11} />
-        </button>
-        <button
-          type="button"
-          onClick={onReset}
-          disabled={!onReset}
-          title="Reset" aria-label="Reset"
-          className="grid h-7 w-7 place-items-center rounded border border-line text-muted enabled:hover:text-fg disabled:opacity-40"
-        >
-          <RotateCcw size={11} />
-        </button>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setBinMode((v) => !v)}
-            className={cn(
-              "flex h-7 items-center gap-1 rounded border px-1.5 font-mono text-[11px] font-bold transition-colors",
-              binMode
-                ? "border-accent/40 bg-accent/10 text-accent"
-                : "border-line text-muted hover:text-fg",
-              "ml-1"
-            )}
-          >
-            <Binary size={9} />
-            {binMode ? "BIN" : "HEX"}
+          <button type="button" onClick={onReset} disabled={!onReset} title="Reset" aria-label="Reset" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
+            <RotateCcw size={13} />
           </button>
         </div>
-        <div className="ml-auto flex min-w-0 items-center gap-1 text-muted">
-          <Gauge size={11} className="shrink-0 text-muted" />
-          <span className="shrink-0 font-mono text-[11px] text-muted">{fmtSpeed(speeds[speedIdx])}</span>
-          <button
-            type="button"
-            onClick={() => onSpeedIdx(Math.max(0, speedIdx - 1))}
-            disabled={speedIdx === 0}
-            title="Decrease execution speed"
-            aria-label="Decrease execution speed"
-            className="grid h-7 w-6 shrink-0 place-items-center rounded border border-line enabled:hover:text-fg disabled:opacity-40"
-          >
-            <Minus size={10} />
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={speeds.length - 1}
-            step={1}
-            value={speedIdx}
-            onChange={(event) => onSpeedIdx(Number(event.target.value))}
-            className="slider min-w-8 w-12"
-            aria-label="Execution speed"
-          />
-          <button
-            type="button"
-            onClick={() => onSpeedIdx(Math.min(speeds.length - 1, speedIdx + 1))}
-            disabled={speedIdx === speeds.length - 1}
-            title="Increase execution speed"
-            aria-label="Increase execution speed"
-            className="grid h-7 w-6 shrink-0 place-items-center rounded border border-line enabled:hover:text-fg disabled:opacity-40"
-          >
-            <Plus size={10} />
-          </button>
+        <div role="group" aria-label="Number format" className="ml-auto flex rounded-md border border-line p-0.5 font-mono text-[11px] font-bold">
+          {[false, true].map((binary) => (
+            <button
+              key={String(binary)}
+              type="button"
+              onClick={() => setBinMode(binary)}
+              aria-pressed={binMode === binary}
+              className={cn("rounded px-2 py-1", binMode === binary ? "bg-accent/10 text-accent" : "text-muted hover:text-fg")}
+            >
+              {binary ? "BIN" : "HEX"}
+            </button>
+          ))}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2">
+      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-muted">
+        <span className="text-[11px]" title="Instructions run each second (Ctrl+Minus slower, Ctrl+Plus faster)">
+          Speed<span className="text-faint">/s</span>
+        </span>
+        <div data-speed role="group" aria-label="Execution speed, instructions per second" className="flex min-w-0 flex-1 rounded-md border border-line p-px">
+          {speeds.map((speed, index) => {
+            const label = speed >= 1e6 ? "Max" : speed >= 1000 ? `${speed / 1000}k` : String(speed);
+            return (
+              <button
+                key={speed}
+                type="button"
+                onClick={() => onSpeedIdx(index)}
+                aria-pressed={index === speedIdx}
+                title={speed >= 1e6 ? "As fast as possible (step back is not recorded)" : `${fmtCount(speed)} instruction${speed === 1 ? "" : "s"} per second`}
+                className={cn("flex-1 rounded font-mono text-[11px] leading-5", index === speedIdx ? "bg-accent/15 font-semibold text-accent" : "hover:bg-hover hover:text-fg")}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        <div className="rounded-lg bg-surface px-2.5 py-2" aria-live="polite">
+          <div className="flex items-center gap-2 text-[11px] text-muted">
+            <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[snap.status])} />
+            <span className="capitalize">{snap.status === "idle" ? "ready" : snap.status}</span>
+            <span className="ml-auto tabular-nums text-faint">{fmtCount(snap.cycles)} instructions</span>
+          </div>
+          <div className="mt-1 flex items-baseline gap-2 font-mono text-[13px]">
+            <span className="shrink-0 text-[11px] text-faint">{snap.execLine === null ? "Next" : `Line ${snap.execLine}`}</span>
+            <span className="truncate text-fg" title={snap.current}>{snap.current.trim()}</span>
+          </div>
+        </div>
+
         {/* general registers */}
         <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} onInspect={setInspected} />
 
@@ -515,12 +523,10 @@ export default function CpuPanel({
         </div>
       </div>
 
-      <footer className="mt-auto flex shrink-0 items-center gap-2 border-t border-line px-3 py-1.5">
-        <span className="mr-auto text-[11px] font-medium text-muted">
-          Windows
-        </span>
+      <footer className="grid shrink-0 grid-cols-5 gap-1 border-t border-line p-2">
         {CPU_TOOLS.map((tool) => {
           const isOpen = openTools.includes(tool);
+          const Icon = TOOL_ICONS[tool];
           return (
             <button
               key={tool}
@@ -528,9 +534,13 @@ export default function CpuPanel({
               onClick={() => onLaunchTool?.(tool)}
               disabled={!onLaunchTool || isOpen || launchingTool !== null}
               title={isOpen ? `${tool} window is open` : `Open the ${tool} window`}
-              className="rounded border border-line px-2 py-1 font-mono text-[11px] text-muted transition-colors enabled:hover:border-accent/40 enabled:hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+              className={cn(
+                "flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px] transition-colors",
+                isOpen ? "bg-accent/10 text-accent" : "text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40"
+              )}
             >
-              {launchingTool === tool ? `Opening ${tool}…` : tool}
+              <Icon size={14} />
+              {tool}
             </button>
           );
         })}

@@ -22,15 +22,15 @@ import AsciiPanel from "./components/AsciiPanel";
 import AluPanel from "./components/AluPanel";
 import StackPanel from "./components/StackPanel";
 import CalculatorPanel from "./components/CalculatorPanel";
+import ShortcutsPanel from "./components/ShortcutsPanel";
 import CpuPanel from "./components/CpuPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, fmtSpeed, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
+import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, fmtSpeed, REFERENCE_TOOLS, savedSpeedIdx, SPEED_STORAGE_KEY, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 import { installSessionKeys, type SessionAction } from "./sessionKeys";
-import { minimizeWhenCreated, wasMinimized } from "./cpuMinimized";
 
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size.v2";
@@ -48,7 +48,7 @@ export default function App() {
   const machine = machineRef.current;
 
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
-  const [speedIdx, setSpeedIdx] = useState(3);
+  const [speedIdx, setSpeedIdx] = useState(savedSpeedIdx);
   const [vimOn, setVimOn] = useState(false);
   const [completionOn, setCompletionOn] = useState(true);
   const [toolWindows, setToolWindows] = useState<ToolWindowEntry[]>([]);
@@ -113,16 +113,16 @@ export default function App() {
     const label = `${name.toLowerCase()}-tool`;
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
+      await existing.unminimize();
       await existing.setFocus();
       return;
     }
 
     const { width, height, minHeight, minWidth = width } = TOOL_WINDOW_SIZE[name];
-    // Read first: the new window's own events update the saved state.
-    const minimized = name === "CPU" && wasMinimized();
     const child = new WebviewWindow(label, {
-      // A minimized window shouldn't take the keyboard from the editor.
-      focus: !minimized,
+      // It shows and focuses itself once in place.
+      visible: false,
+      focus: false,
       url: name === "CPU"
         ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
         : `/?toolWindow=${name}&theme=${resolvedTheme}`,
@@ -134,7 +134,6 @@ export default function App() {
       minHeight,
       resizable: true,
     });
-    if (minimized) minimizeWhenCreated(child);
     void child.once("tauri://error", (event) => {
       console.error(`Unable to open the ${name} window.`, event.payload);
     });
@@ -192,6 +191,12 @@ export default function App() {
     }
     openBrowserToolWindow(name);
   };
+
+  // A program that stops to read the keyboard brings the console to the front.
+  const awaitingInput = snap.status === "waiting";
+  useEffect(() => {
+    if (awaitingInput) openToolWindow("Console");
+  }, [awaitingInput]);
 
   const removeToolWindow = (name: ToolWindow) => {
     const entry = toolWindowsRef.current.get(name);
@@ -348,6 +353,7 @@ export default function App() {
 
   useEffect(() => {
     machine.speed = EXECUTION_SPEEDS[speedIdx];
+    localStorage.setItem(SPEED_STORAGE_KEY, String(EXECUTION_SPEEDS[speedIdx]));
   }, [machine, speedIdx]);
 
   useEffect(() => {
@@ -537,6 +543,9 @@ export default function App() {
       case "toggle":
         if (machine.snapshot().status === "running") await machine.pause();
         else await onRun(sessionRef.current ? programRef.current : undefined);
+        break;
+      case "assemble":
+        await onAssemble();
         break;
       case "restart": {
         const id = sessionRef.current ? programRef.current : ws.currentId();
@@ -836,7 +845,7 @@ export default function App() {
                 ? <TracePanel machine={machine} />
                 : entry.name === "Stack" ? <StackPanel machine={machine} snap={snap} />
                 : entry.name === "ALU" ? <AluPanel snap={snap} />
-                : entry.name === "ASCII" ? <AsciiPanel /> : <CalculatorPanel />;
+                : entry.name === "ASCII" ? <AsciiPanel /> : entry.name === "Calculator" ? <CalculatorPanel /> : <ShortcutsPanel />;
         return createPortal(
           entry.inApp ? (
             <div className="in-app-tool-window flex h-full w-full flex-col bg-bg text-fg">

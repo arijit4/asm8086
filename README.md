@@ -59,6 +59,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 - ASCII chart (code page 437)
 - ASCII search by character, decimal, hex or control name
 - Calculator that mixes decimal, hex, octal, binary and characters
+- Keyboard shortcuts window you can keep beside the editor
 
 **App**
 - Remembers where you put each window
@@ -111,6 +112,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 | Action                 | Shortcut           |
 |------------------------|--------------------|
 | Run                    | `Ctrl + Enter`     |
+| Assemble without running | `Ctrl + Shift + Enter` |
 | Step one instruction   | `Ctrl + L`         |
 | Step back              | `Ctrl + H`         |
 | Pause or resume        | `Ctrl + Space`     |

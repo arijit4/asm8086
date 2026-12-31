@@ -111,6 +111,19 @@ pub fn run() {
     };
 
     builder
+        // Windows start hidden and their pages show them. Should a page fail to,
+        // the window still appears.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let window = webview.window();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    if !window.is_visible().unwrap_or(true) {
+                        let _ = window.show();
+                    }
+                });
+            }
+        })
         .manage(EmulatorState::default())
         .manage(files::GrantedPaths::default())
         .invoke_handler(tauri::generate_handler![

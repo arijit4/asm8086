@@ -102,6 +102,17 @@ input[type="checkbox"] {
   outline-offset: -2px;
 }
 
+/* The console reaches the window's corners, which Windows rounds off. */
+.crt:focus,
+.crt:focus-visible {
+  outline: none;
+}
+.crt.crt-focused {
+  outline: 2px solid var(--app-accent);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+
 /* ---------- scrollbars ---------- */
 * {
   scrollbar-width: thin;
@@ -119,6 +130,7 @@ input[type="checkbox"] {
   line-height: 1.25; /* keeps box-drawing characters joined */
 }
 .crt-line.sys {
+  font-size: 13px;
   color: var(--app-muted);
 }
 .crt-cursor {
@@ -230,6 +242,44 @@ input[type="range"].slider::-moz-range-thumb {
   background: var(--app-hover);
   color: var(--app-text);
 }
+/* The memory window: bytes beside their explanation, or above it when narrow. */
+.mem-body {
+  container-type: size;
+}
+.mem-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.mem-grid {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 4px 12px 8px;
+}
+.mem-aside {
+  width: 17rem;
+  flex-shrink: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 1px solid var(--app-border);
+}
+@container (max-width: 819px) {
+  .mem-layout {
+    flex-direction: column;
+  }
+  .mem-grid {
+    min-height: 45%;
+  }
+  .mem-aside {
+    width: auto;
+    flex: 1;
+    min-height: 0;
+    border-left: 0;
+    border-top: 1px solid var(--app-border);
+  }
+}
+
 /* The ALU window arranges itself by its own size, not the screen's. */
 .alu-body {
   container-type: size;

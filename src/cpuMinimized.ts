@@ -1,6 +1,5 @@
 /** Whether the CPU window was left minimized; it opens that way again. */
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 // Every window of the app shares this storage.
 const KEY = "asm8086.cpu-minimized";
@@ -26,10 +25,3 @@ export function watchMinimized() {
 }
 
 export const wasMinimized = () => localStorage.getItem(KEY) === "true";
-
-/** Minimizes a CPU window that has just been asked for, once it exists. */
-export function minimizeWhenCreated(child: WebviewWindow) {
-  void child.once("tauri://created", () => {
-    void child.minimize().catch((error: unknown) => console.error("Unable to minimize the CPU window.", error));
-  });
-}

@@ -45,6 +45,10 @@ pub struct ScreenSnapshot {
 pub struct DataLabelView {
     pub name: String,
     pub offset: usize,
+    /// Bytes declared, and by which directive.
+    pub size: usize,
+    #[serde(rename = "type")]
+    pub data_type: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -595,6 +599,8 @@ impl Machine {
                     .map(|(name, label)| DataLabelView {
                         name: name.to_uppercase(),
                         offset: label.offset,
+                        size: label.size,
+                        data_type: label.data_type.clone(),
                     })
                     .collect();
                 labels.sort_by_key(|label| label.offset);

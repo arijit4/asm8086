@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderInput, FolderOpen, Hammer, Minus, Monitor, Moon,
+  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderInput, FolderOpen, Hammer, Keyboard, Minus, Monitor, Moon,
   Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, Table2, Wrench, X,
 } from "lucide-react";
 import packageJson from "../../package.json";
@@ -180,7 +180,7 @@ export default function Header(p: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window">
+          <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window (Ctrl+Shift+Enter)">
             <Hammer size={13} />
             <span className="topbar-label">Assemble</span>
           </Button>
@@ -249,7 +249,11 @@ export default function Header(p: Props) {
             "right-0 w-64"
           )}
 
-          <IconButton label="About and keyboard shortcuts" onClick={() => setHelpOpen(true)}>
+          <IconButton label="Keyboard shortcuts" onClick={() => p.onOpenTool("Shortcuts")}>
+            <Keyboard size={15} />
+          </IconButton>
+
+          <IconButton label="About" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={15} />
           </IconButton>
         </div>

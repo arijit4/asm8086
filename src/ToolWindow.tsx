@@ -13,7 +13,7 @@ import AluPanel from "./components/AluPanel";
 import { dismissSplash } from "./splash";
 import { installSessionKeys, type SessionAction } from "./sessionKeys";
 import { watchMinimized } from "./cpuMinimized";
-import { CPU_TOOLS, EXECUTION_SPEEDS, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type CpuToolName } from "./utils";
+import { CPU_TOOLS, EXECUTION_SPEEDS, savedSpeedIdx, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type CpuToolName } from "./utils";
 
 export type ToolWindowName = "CPU" | CpuToolName;
 type LaunchableTool = CpuToolName;
@@ -24,8 +24,9 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   const machine = machineRef.current;
   const [snap, setSnap] = useState<Snapshot>(() => machine.snapshot());
   const [speedIdx, setSpeedIdx] = useState(() => {
-    const value = Number(new URLSearchParams(window.location.search).get("speedIdx"));
-    return Number.isInteger(value) ? Math.min(EXECUTION_SPEEDS.length - 1, Math.max(0, value)) : 3;
+    const given = new URLSearchParams(window.location.search).get("speedIdx");
+    const value = given === null ? NaN : Number(given);
+    return Number.isInteger(value) ? Math.min(EXECUTION_SPEEDS.length - 1, Math.max(0, value)) : savedSpeedIdx();
   });
   const [openTools, setOpenTools] = useState<LaunchableTool[]>([]);
   const [openingTool, setOpeningTool] = useState<LaunchableTool | null>(null);
@@ -59,6 +60,9 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
           minWidth,
           minHeight,
           resizable: true,
+          // It shows and focuses itself once in place.
+          visible: false,
+          focus: false,
         });
         void child.once("tauri://error", (event) => {
           console.error(`Unable to open the ${tool} window.`, event.payload);

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import AsciiPanel from "./components/AsciiPanel";
 import CalculatorPanel from "./components/CalculatorPanel";
+import ShortcutsPanel from "./components/ShortcutsPanel";
 import { dismissSplash } from "./splash";
 import type { ReferenceToolName } from "./utils";
 
@@ -14,7 +15,7 @@ export default function ReferenceWindow({ name }: { name: ReferenceToolName }) {
 
   return (
     <main className="tool-window-wrap flex h-full w-full flex-col bg-bg text-fg">
-      {name === "ASCII" ? <AsciiPanel /> : <CalculatorPanel />}
+      {name === "ASCII" ? <AsciiPanel /> : name === "Calculator" ? <CalculatorPanel /> : <ShortcutsPanel />}
     </main>
   );
 }

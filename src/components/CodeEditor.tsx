@@ -139,7 +139,7 @@ function editorItems(view: EditorView, actions: EditorActions): ContextItem[] {
     "separator",
     { text: "Run", accelerator: "CmdOrCtrl+Enter", action: actions.run },
     { text: "Step", accelerator: "CmdOrCtrl+L", action: () => actions.step?.() },
-    { text: "Assemble", action: actions.assemble },
+    { text: "Assemble", accelerator: "CmdOrCtrl+Shift+Enter", action: actions.assemble },
   ];
 }
 

@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "visible": false,
         "title": "asm8086",
         "dragDropEnabled": false,
         "backgroundColor": "#0c0d0f",

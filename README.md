@@ -7,7 +7,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 ![asm8086 with two files open side by side](img.png)
 
-**[Download the latest release](https://github.com/arijit4/asm8086/releases/latest)** for Windows, as an installer or a portable exe.
+**[Download the latest release](https://github.com/arijit4/asm8086/releases/latest)** for Windows, as an installer or a portable exe, or for [macOS](#installing-on-macos).
 
 > [!IMPORTANT]
 > **Windows may flag the app because it is not code-signed. It is completely safe.**
@@ -16,17 +16,40 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 > [!NOTE]
 > asm8086 is still young. If something is missing or wrong, please [open an issue](https://github.com/arijit4/asm8086/issues/new).
 
+## Installing on macOS
+
+> [!IMPORTANT]
+> **macOS may block the app because it is not notarized by Apple.** Notarization needs a paid Apple Developer account. The full source code is here if you want to check it first.
+
+1. From the [latest release](https://github.com/arijit4/asm8086/releases/latest), download the `.dmg` file. It works on both Apple silicon and Intel Macs. If a release has no `.dmg`, it has no macOS build.
+2. Open the `.dmg` and drag **asm8086** into **Applications**.
+3. Open asm8086 from **Applications**. When macOS says it can't verify the app, close the message (don't move the app to the Trash).
+4. Open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway** next to asm8086.
+5. Confirm with **Open Anyway** and enter your password. You only need to do this once.
+
+On macOS 14 (Sonoma) or older, you can instead right-click the app, choose **Open**, then **Open** again.
+
+If macOS says the app is **damaged**, or there is no **Open Anyway** button, run this in Terminal and open the app again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/asm8086.app
+```
+
+The shortcuts in this file use `Ctrl`. On a Mac, many of them also work with `Cmd`.
+
 ## Features
 
 **Editor**
 - Several files in tabs
 - Open files as in VS Code: preview tabs, Go to file (`Ctrl + P`), recent files, and reopening closed tabs
-- Split views: drag a tab to any edge of the editor
+- Split views: drag a tab to any edge of the editor, or split right or down
 - Syntax highlighting
 - Code completion that offers only what fits the instruction and operand
 - Completion of your own labels, procedures, variables, constants and macros
 - A short description beside each suggestion
 - Autoformatting
+- Errors listed under the editor; click one to go to its line
+- Adjustable text size, and code completion can be turned off
 - Find and replace
 - Regular expressions, with groups as `$1` or `\1` in the replacement
 - Optional Vim keybindings
@@ -48,11 +71,11 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 - CPU window with registers and flags
 - Console, memory, trace, stack and ALU windows, opened from the CPU window
 - Click any register to see it in other bases and as a character
-- Console with keyboard input
+- Console with keyboard input, copying of the output and optional emulator notes
 - Full DOS character set
 - Macros with parameters and `LOCAL` labels
-- Memory viewer that can jump to the last changed byte
-- Instruction trace with your choice of columns
+- Memory viewer: go to a variable name or address, mark variables, click a byte to have it explained, and jump to the last change
+- Instruction trace with your choice of columns, in any order
 - Stack view with `SP` and `BP` marked
 - ALU view that walks through the last operation on an 8086 block diagram
 
@@ -131,6 +154,8 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 | Show or hide file tree | `Ctrl + B`         |
 | New file               | `Ctrl + N`         |
 | Open file              | `Ctrl + O`         |
+| Go to file             | `Ctrl + P`         |
+| Reopen closed file     | `Ctrl + Shift + T` |
 | Save                   | `Ctrl + S`         |
 | Save as                | `Ctrl + Shift + S` |
 | Close tab              | `Ctrl + W`         |
@@ -146,16 +171,6 @@ npm install
 npx tauri dev        # run the app
 npm test             # emulator tests
 ```
-
-## macOS
-
-No Mac is needed: [.github/workflows/macos.yml](.github/workflows/macos.yml) builds on GitHub's macOS machines.
-
-- **To try a build:** open **Actions → macOS → Run workflow** on GitHub. The finished run has an `asm8086-macos` download with the `.dmg` and a screenshot of the running app.
-- **For releases:** publishing a release starts the same build and attaches the `.dmg` to it. Create the release as a draft, attach the Windows files and `latest.json`, then publish.
-- **For in-app updates on macOS:** under **Settings → Secrets and variables → Actions**, add `TAURI_SIGNING_PRIVATE_KEY` (the contents of `asm8086.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-
-The app is not notarized by Apple, so macOS blocks it on first launch. Users can allow it under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Releasing
 
@@ -173,6 +188,14 @@ For each release:
 3. Create a GitHub release tagged `v<version>` and attach the files it lists from `src-tauri/target/release/bundle/`.
 
 The portable exe can't update itself; it links to the release page.
+
+### macOS builds
+
+No Mac is needed: [.github/workflows/macos.yml](.github/workflows/macos.yml) builds on GitHub's macOS machines.
+
+- **For releases:** publishing a release starts the build and attaches the `.dmg` to it. Create the release as a draft, attach the Windows files and `latest.json`, then publish.
+- **To try a build:** open **Actions → macOS → Run workflow** on GitHub. The finished run has an `asm8086-macos` download with the `.dmg` and a screenshot of the running app.
+- **For in-app updates on macOS:** under **Settings → Secrets and variables → Actions**, add `TAURI_SIGNING_PRIVATE_KEY` (the contents of `asm8086.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## License
 

@@ -7,7 +7,8 @@ import {
 import packageJson from "../../package.json";
 import type { Example } from "../examples";
 import { cn, type ReferenceToolName } from "../utils";
-import { Button, IconButton, Kbd, Logo, Modal } from "./ui";
+import About from "./About";
+import { Button, IconButton, Logo } from "./ui";
 
 export type Theme = "dark" | "light" | "system";
 
@@ -43,24 +44,6 @@ interface Props {
 }
 
 type MenuName = "file" | "examples" | "tools" | "settings";
-
-const SHORTCUTS: Array<[string, string]> = [
-  ["Run", "Ctrl+Enter"],
-  ["Step one instruction", "F10"],
-  ["Format source", "Ctrl+Alt+L"],
-  ["Find", "Ctrl+F"],
-  ["Open file", "Ctrl+O"],
-  ["Open folder", "Ctrl+Shift+O"],
-  ["Accept suggestion", "Tab"],
-  ["Show suggestions", "Ctrl+Space"],
-  ["Toggle Vim mode", "Ctrl+Alt+V"],
-  ["Toggle file tree", "Ctrl+B"],
-  ["Save", "Ctrl+S"],
-  ["Save as", "Ctrl+Shift+S"],
-  ["Close tab", "Ctrl+W"],
-  ["Next tab", "Ctrl+Tab"],
-  ["Split right", "Ctrl+\\"],
-];
 
 function MenuItem({ icon, label, hint, onClick }: { icon?: ReactNode; label: ReactNode; hint?: string; onClick: () => void }) {
   return (
@@ -266,30 +249,13 @@ export default function Header(p: Props) {
             "right-0 w-64"
           )}
 
-          <IconButton label="Help and keyboard shortcuts" onClick={() => setHelpOpen(true)}>
+          <IconButton label="About and keyboard shortcuts" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={15} />
           </IconButton>
         </div>
       </header>
 
-      {helpOpen && (
-        <Modal title="Quick guide" onClose={() => setHelpOpen(false)}>
-          <p className="mb-4 text-xs leading-relaxed text-muted">
-            Write 8086 assembly, then press Run, or Assemble to step through it from the CPU window. The Console,
-            Memory and Trace windows open from there.
-          </p>
-          <dl className="space-y-2 border-t border-line pt-3 text-xs">
-            {SHORTCUTS.map(([label, keys]) => (
-              <div key={label} className="flex items-center justify-between gap-4">
-                <dt className="text-muted">{label}</dt>
-                <dd>
-                  <Kbd>{keys}</Kbd>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Modal>
-      )}
+      {helpOpen && <About onClose={() => setHelpOpen(false)} />}
     </>
   );
 }

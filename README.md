@@ -53,7 +53,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 - Memory viewer that can jump to the last changed byte
 - Instruction trace with your choice of columns
 - Stack view with `SP` and `BP` marked
-- ALU view with the operands, result and flags of the last operation
+- ALU view that walks through the last operation on an 8086 block diagram
 
 **Tools**
 - ASCII chart (code page 437)
@@ -111,7 +111,13 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 | Action                 | Shortcut           |
 |------------------------|--------------------|
 | Run                    | `Ctrl + Enter`     |
-| Step one instruction   | `F10`              |
+| Step one instruction   | `Ctrl + L`         |
+| Step back              | `Ctrl + H`         |
+| Pause or resume        | `Ctrl + Space`     |
+| Reset and run          | `Ctrl + 0`         |
+| Run faster             | `Ctrl + Plus`      |
+| Run slower             | `Ctrl + Minus`     |
+| End the session        | `Shift + F5`       |
 | Format source          | `Ctrl + Alt + L`   |
 | Find                   | `Ctrl + F`         |
 | Accept a suggestion    | `Tab`              |

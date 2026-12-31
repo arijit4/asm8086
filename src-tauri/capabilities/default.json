@@ -21,6 +21,9 @@
     "core:window:allow-destroy",
     "core:window:allow-set-size",
     "core:window:allow-set-focus",
+    "core:window:allow-minimize",
+    "core:window:allow-unminimize",
+    "core:window:allow-is-minimized",
     "shell:allow-open"
   ]
 }

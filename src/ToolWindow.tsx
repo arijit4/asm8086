@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Machine, type Snapshot } from "./emulator/machine";
@@ -11,6 +11,8 @@ import TracePanel from "./components/TracePanel";
 import StackPanel from "./components/StackPanel";
 import AluPanel from "./components/AluPanel";
 import { dismissSplash } from "./splash";
+import { installSessionKeys, type SessionAction } from "./sessionKeys";
+import { watchMinimized } from "./cpuMinimized";
 import { CPU_TOOLS, EXECUTION_SPEEDS, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type CpuToolName } from "./utils";
 
 export type ToolWindowName = "CPU" | CpuToolName;
@@ -27,7 +29,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   });
   const [openTools, setOpenTools] = useState<LaunchableTool[]>([]);
   const [openingTool, setOpeningTool] = useState<LaunchableTool | null>(null);
-  const sendCpuAction = (action: "run" | "pause" | "step" | "step-back" | "reset") => {
+  const sendCpuAction = (action: "run" | "pause" | "step" | "step-back" | "reset" | SessionAction) => {
     void emitTo("main", "cpu-tool-action", action)
       .catch((error: unknown) => console.error(`Unable to ${action} the emulator from the CPU window.`, error));
   };
@@ -46,7 +48,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       if (existing) {
         await existing.setFocus();
       } else {
-        const { width, height, minHeight } = TOOL_WINDOW_SIZE[tool];
+        const { width, height, minHeight, minWidth = width } = TOOL_WINDOW_SIZE[tool];
         const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
         const child = new WebviewWindow(label, {
           url: `/?toolWindow=${tool}&theme=${theme}`,
@@ -54,7 +56,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
           backgroundColor: WINDOW_BACKGROUND[theme],
           width,
           height,
-          minWidth: width,
+          minWidth,
           minHeight,
           resizable: true,
         });
@@ -72,6 +74,29 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   };
 
   useEffect(() => machine.subscribe(() => setSnap(machine.snapshot())), [machine]);
+
+  useEffect(() => {
+    if (!isTauri() || name !== "CPU") return;
+    return watchMinimized();
+  }, [name]);
+
+  // The main window owns the session, so the keys are passed on to it.
+  useEffect(() => installSessionKeys(sendCpuAction), []);
+
+  // Speed changed by a key, here or in the main window.
+  useEffect(() => {
+    if (!isTauri() || name !== "CPU") return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<number>("speed-changed", (event) => setSpeedIdx(event.payload)).then((stop) => {
+      if (active) unlisten = stop;
+      else stop();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [name]);
 
   useEffect(() => {
     if (!isTauri() || name !== "CPU") return;
@@ -107,7 +132,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
   useEffect(() => {
     if (!isTauri()) return;
     return machine.subscribe(() => {
-      void emitTo("main", "tool-machine-update", machine.snapshot())
+      void emitTo("main", "tool-machine-update")
         .catch((error: unknown) => console.error("Unable to synchronize the tool window state.", error));
     });
   }, [machine]);

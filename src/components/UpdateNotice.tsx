@@ -1,5 +1,5 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { ExternalLink } from "lucide-react";
+import { openExternal } from "../openExternal";
 import { RELEASES_URL, type GitHubRelease, type UpdateStage } from "../update";
 import { Button, Modal } from "./ui";
 
@@ -17,12 +17,7 @@ export default function UpdateNotice({ release, stage, progress, onInstall, onDi
   const version = release.name || release.tag_name;
   const releaseUrl = release.html_url || RELEASES_URL;
   const openRelease = async () => {
-    if (isTauri()) {
-      const { open } = await import("@tauri-apps/plugin-shell");
-      await open(releaseUrl);
-    } else {
-      window.open(releaseUrl, "_blank", "noopener,noreferrer");
-    }
+    await openExternal(releaseUrl);
     onDismiss();
   };
 

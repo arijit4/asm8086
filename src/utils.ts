@@ -42,14 +42,14 @@ export type ToolName = "CPU" | CpuToolName | ReferenceToolName;
 
 export const TOOL_TITLE: Partial<Record<ToolName, string>> = { ASCII: "ASCII chart" };
 
-export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number; minHeight: number }> = {
+export const TOOL_WINDOW_SIZE: Record<ToolName, { width: number; height: number; minHeight: number; minWidth?: number }> = {
   // Exactly the CPU panel's content height, so it neither scrolls nor leaves a gap.
   CPU: { width: 440, height: 464, minHeight: 464 },
   Console: { width: 640, height: 460, minHeight: 280 },
   Memory: { width: 760, height: 340, minHeight: 260 },
   Trace: { width: 1000, height: 540, minHeight: 320 },
   Stack: { width: 420, height: 440, minHeight: 260 },
-  ALU: { width: 660, height: 360, minHeight: 320 },
+  ALU: { width: 760, height: 780, minWidth: 520, minHeight: 360 },
   ASCII: { width: 560, height: 560, minHeight: 320 },
   Calculator: { width: 420, height: 440, minHeight: 320 },
 };

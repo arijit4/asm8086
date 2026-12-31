@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import type { EditorView } from "@codemirror/view";
@@ -27,13 +27,15 @@ import MemoryPanel from "./components/MemoryPanel";
 import ConsolePanel from "./components/ConsolePanel";
 import TracePanel from "./components/TracePanel";
 import UpdateNotice from "./components/UpdateNotice";
-import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
+import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, fmtSpeed, REFERENCE_TOOLS, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
+import { installSessionKeys, type SessionAction } from "./sessionKeys";
+import { minimizeWhenCreated, wasMinimized } from "./cpuMinimized";
 
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size.v2";
 type ToolWindow = ToolName;
-type CpuAction = "run" | "pause" | "step" | "step-back" | "reset";
+type CpuAction = "run" | "pause" | "step" | "step-back" | "reset" | SessionAction;
 type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
 function containsConsoleIo(source: string): boolean {
   const code = source.replace(/;[^\r\n]*/g, "");
@@ -115,8 +117,12 @@ export default function App() {
       return;
     }
 
-    const { width, height, minHeight } = TOOL_WINDOW_SIZE[name];
+    const { width, height, minHeight, minWidth = width } = TOOL_WINDOW_SIZE[name];
+    // Read first: the new window's own events update the saved state.
+    const minimized = name === "CPU" && wasMinimized();
     const child = new WebviewWindow(label, {
+      // A minimized window shouldn't take the keyboard from the editor.
+      focus: !minimized,
       url: name === "CPU"
         ? `/?toolWindow=${name}&theme=${resolvedTheme}&speedIdx=${speedIdx}`
         : `/?toolWindow=${name}&theme=${resolvedTheme}`,
@@ -124,10 +130,11 @@ export default function App() {
       backgroundColor: WINDOW_BACKGROUND[resolvedTheme],
       width,
       height,
-      minWidth: width,
+      minWidth,
       minHeight,
       resizable: true,
     });
+    if (minimized) minimizeWhenCreated(child);
     void child.once("tauri://error", (event) => {
       console.error(`Unable to open the ${name} window.`, event.payload);
     });
@@ -240,7 +247,7 @@ export default function App() {
     if (!isTauri()) return;
     let active = true;
     let unlisten: (() => void) | undefined;
-    void listen<Snapshot>("tool-machine-update", (event) => machine.receiveSnapshot(event.payload))
+    void listen("tool-machine-update", () => machine.sync())
       .then((stopListening) => {
         if (active) unlisten = stopListening;
         else stopListening();
@@ -518,17 +525,49 @@ export default function App() {
     }
   };
 
+  const changeSpeed = (by: number) => {
+    const next = Math.min(EXECUTION_SPEEDS.length - 1, Math.max(0, speedIdx + by));
+    setSpeedIdx(next);
+    notify(`Speed: ${fmtSpeed(EXECUTION_SPEEDS[next])}`);
+    if (isTauri()) void emitTo("cpu-tool", "speed-changed", next).catch(() => {});
+  };
+
   const handleCpuAction = async (action: CpuAction) => {
     switch (action) {
+      case "toggle":
+        if (machine.snapshot().status === "running") await machine.pause();
+        else await onRun(sessionRef.current ? programRef.current : undefined);
+        break;
+      case "restart": {
+        const id = sessionRef.current ? programRef.current : ws.currentId();
+        loadProgram(id);
+        // Assembling starts over, and picks up any edits.
+        if (await machine.assemble()) await onRun(id);
+        break;
+      }
+      case "slower":
+      case "faster":
+        changeSpeed(action === "faster" ? 1 : -1);
+        break;
+      case "end": {
+        const open = toolWindowsRef.current.has("CPU") || (isTauri() && !!(await WebviewWindow.getByLabel("cpu-tool")));
+        if (sessionRef.current || open) endRunSession();
+        break;
+      }
       case "run":
         await onRun(programRef.current);
         break;
       case "pause":
         await machine.pause();
         break;
-      case "step":
+      case "step": {
+        const { status } = machine.snapshot();
+        if (status === "running" || status === "waiting") break;
+        if (!sessionRef.current) loadProgram(ws.currentId());
+        sessionRef.current = true;
         await machine.step();
         break;
+      }
       case "step-back":
         await machine.stepBack();
         break;
@@ -547,6 +586,18 @@ export default function App() {
 
   const cpuActionHandlerRef = useRef(handleCpuAction);
   cpuActionHandlerRef.current = handleCpuAction;
+
+  useEffect(
+    () =>
+      installSessionKeys(
+        (action) => {
+          void cpuActionHandlerRef.current(action).catch((error: unknown) => console.error(`Unable to ${action} the emulator.`, error));
+        },
+        // With nothing to pause, Ctrl+Space still asks for suggestions.
+        (action) => action === "toggle" && !sessionRef.current
+      ),
+    []
+  );
 
   useEffect(() => {
     if (!isTauri()) return;

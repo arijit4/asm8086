@@ -53,8 +53,13 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
   // Show where the file in front lives.
   useEffect(() => {
     const above = folder && activePath ? foldersAbove(folder.tree, activePath) : null;
-    if (above?.length) setExpanded((current) => new Set([...current, ...above]));
+    if (folder && above) setExpanded((current) => new Set([...current, folder.path, ...above]));
   }, [activePath, folder?.path]);
+
+  // A newly opened folder shows what is in it.
+  useEffect(() => {
+    if (folder) setExpanded((current) => new Set([...current, folder.path]));
+  }, [folder?.path]);
 
   const toggle = (path: string) =>
     setExpanded((current) => {
@@ -117,11 +122,11 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
         aria-label="File tree" style={{ width }} className="flex min-h-0 shrink-0 flex-col bg-surface">
         <header className="flex h-[33px] shrink-0 items-center gap-0.5 border-b border-line pl-3 pr-1">
           <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted">
-            {folder?.name ?? "Explorer"}
+            Explorer
           </span>
           {folder && (
             <>
-              <IconButton label="Collapse all folders" onClick={() => setExpanded(new Set())}>
+              <IconButton label="Collapse all folders" onClick={() => setExpanded(new Set([folder.path]))}>
                 <ChevronsDownUp size={12} />
               </IconButton>
               <IconButton label="Refresh" onClick={onRefresh}>
@@ -142,10 +147,11 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
               <FolderInput size={13} /> Open folder…
             </Button>
           </div>
-        ) : folder.tree.length === 0 ? (
-          <p className="p-3 text-xs text-muted">No .asm or .inc files here.</p>
         ) : (
-          <ul className="min-h-0 flex-1 overflow-y-auto py-1">{rows(folder.tree, 0)}</ul>
+          <div className="min-h-0 flex-1 overflow-y-auto py-1">
+            <ul>{rows([{ name: folder.name, path: folder.path, children: folder.tree }], 0)}</ul>
+            {!folder.tree.length && <p className="px-3 py-2 text-xs text-muted">No .asm or .inc files here.</p>}
+          </div>
         )}
       </aside>
       <div className="relative w-px shrink-0 bg-line">

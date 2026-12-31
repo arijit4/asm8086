@@ -795,6 +795,9 @@ mod tests {
         assert_eq!(added.op, "ADD");
         assert_eq!(added.inputs.iter().map(|v| v.value).collect::<Vec<_>>(), [200, 100]);
         assert_eq!(added.outputs[0].value, 44);
+        let places = serde_json::to_value(&added).unwrap();
+        assert_eq!(places["inputs"][0]["place"], serde_json::json!({ "kind": "register", "name": "AL" }));
+        assert_eq!(places["inputs"][1]["place"], serde_json::json!({ "kind": "immediate" }));
         assert_eq!(added.flags_after & 1, 1, "carry out");
         // MOV leaves the record alone.
         assert_eq!(machine.step().alu.unwrap().op, "ADD");

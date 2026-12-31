@@ -7,10 +7,18 @@ export interface AsmError {
   message: string;
 }
 
+export type AluPlace =
+  | { kind: "register"; name: string }
+  | { kind: "memory"; segment: string; base: number; offset: number; address: number }
+  | { kind: "immediate" }
+  | { kind: "flag"; name: string };
+
 export interface AluValue {
   label: string;
   value: number;
   bits: number;
+  /** `null` for a result that is thrown away */
+  place: AluPlace | null;
 }
 
 export interface AluOp {
@@ -115,7 +123,8 @@ export class Machine {
   private credit = 0;
   private tickPending = false;
   private runRequested = false;
-  private assemblySequence = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  private syncPending = false;
 
   get speed(): number {
     return this.speedValue;
@@ -141,7 +150,6 @@ export class Machine {
 
   setSource(source: string) {
     this.source = source;
-    this.assemblySequence += 1;
     this.current = { ...this.current, dirty: this.dirty };
     this.emit();
   }
@@ -155,27 +163,74 @@ export class Machine {
     if (snapshot) this.apply(snapshot);
   }
 
-  receiveSnapshot(snapshot: Snapshot) {
-    this.apply(snapshot);
+  /**
+   * Another window changed something. The state is read again here, in turn:
+   * the other window's copy may be older than what has happened since, and
+   * applying it would stop a run that had just started.
+   */
+  sync() {
+    if (this.syncPending) return;
+    this.syncPending = true;
+    void this.enqueue(async () => {
+      this.syncPending = false;
+      await this.refresh();
+    });
   }
 
-  async assemble(source?: string): Promise<boolean> {
+  assemble(source?: string): Promise<boolean> {
+    return this.enqueue(() => this.doAssemble(source));
+  }
+
+  run() {
+    return this.enqueue(() => this.doRun());
+  }
+
+  pause() {
+    return this.enqueue(() => this.doPause());
+  }
+
+  step() {
+    return this.enqueue(() => this.doStep());
+  }
+
+  stepBack(): Promise<boolean> {
+    return this.enqueue(() => this.doStepBack());
+  }
+
+  reset() {
+    return this.enqueue(async () => {
+      await this.doAssemble();
+    });
+  }
+
+  /**
+   * These each look at the status and then change it, so one has to finish
+   * before the next starts. Overlapping, a reset and a run could leave the
+   * machine marked as running with nothing driving it.
+   */
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(operation);
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  private async doAssemble(source?: string): Promise<boolean> {
     if (source !== undefined) this.source = source;
     const sourceToAssemble = this.source;
-    const sequence = ++this.assemblySequence;
     this.runRequested = false;
     this.stopTimer();
     const snapshot = await this.request<Snapshot>("emu_assemble", { source: sourceToAssemble });
-    if (!snapshot || sequence !== this.assemblySequence) return false;
+    if (!snapshot) return false;
+    // Applied even if the source has changed since: the backend has started over.
     this.assembledSource = sourceToAssemble;
     this.apply(snapshot);
-    return snapshot.status !== "error";
+    return snapshot.status !== "error" && !this.dirty;
   }
 
-  async run() {
+  private async doRun() {
     if (this.status === "running") return;
     if (this.status === "halted" || this.status === "error" || this.dirty) {
-      if (!(await this.assemble())) return;
+      if (!(await this.doAssemble())) return;
     }
     if (this.status === "waiting") return;
     this.runRequested = true;
@@ -187,7 +242,7 @@ export class Machine {
     }
   }
 
-  async pause() {
+  private async doPause() {
     if (this.status !== "running") return;
     this.runRequested = false;
     this.stopTimer();
@@ -195,25 +250,21 @@ export class Machine {
     if (snapshot) this.apply(snapshot);
   }
 
-  async step() {
+  private async doStep() {
     if (this.status === "running" || this.status === "waiting") return;
     if (this.status === "halted" || this.status === "error" || this.dirty) {
-      if (!(await this.assemble())) return;
+      if (!(await this.doAssemble())) return;
     }
     const snapshot = await this.request<Snapshot>("emu_step");
     if (snapshot) this.apply(snapshot);
   }
 
-  async stepBack(): Promise<boolean> {
-    if (this.status === "running") await this.pause();
+  private async doStepBack(): Promise<boolean> {
+    await this.doPause();
     const snapshot = await this.request<Snapshot>("emu_step_back");
     if (!snapshot) return false;
     this.apply(snapshot);
     return snapshot.canStepBack || snapshot.message.startsWith("stepped back");
-  }
-
-  async reset() {
-    await this.assemble();
   }
 
   async key(code: number) {

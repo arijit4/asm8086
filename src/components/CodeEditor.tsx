@@ -16,6 +16,7 @@ import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { copyText, pasteItem, showContextMenu, type ContextItem } from "../contextMenu";
 import { asmLanguage } from "../editor/asm8086";
 import { suggest } from "../editor/completion";
+import { mapColumn } from "../editor/cursor";
 import { installRegexReplace } from "../editor/regexReplace";
 
 installRegexReplace();
@@ -54,19 +55,6 @@ export function jumpToLine(view: EditorView | null, line: number) {
   view.focus();
 }
 
-function mapPosition(
-  source: string,
-  formatted: string,
-  position: number,
-  sourceDoc: EditorView["state"]["doc"],
-  formattedDoc: EditorView["state"]["doc"]
-) {
-  const sourceLine = sourceDoc.lineAt(Math.min(position, source.length));
-  const formattedLine = formattedDoc.line(Math.min(sourceLine.number, formattedDoc.lines));
-  const column = Math.min(position - sourceLine.from, formattedLine.length);
-  return Math.min(formattedLine.from + column, formatted.length);
-}
-
 interface Props {
   value: string;
   onChange: (v: string) => void;
@@ -86,18 +74,20 @@ function formatDocument(view: EditorView, format: (source: string) => string) {
   const source = view.state.doc.toString();
   const formatted = format(source);
   if (formatted === source) return;
+  const sourceDoc = view.state.doc;
   const formattedDoc = view.state.toText(formatted);
+  const map = (position: number) => {
+    const from = sourceDoc.lineAt(position);
+    const to = formattedDoc.line(Math.min(from.number, formattedDoc.lines));
+    return to.from + mapColumn(from.text, to.text, position - from.from);
+  };
   view.dispatch({
-    changes: { from: 0, to: view.state.doc.length, insert: formatted },
+    changes: { from: 0, to: sourceDoc.length, insert: formatted },
     selection: EditorSelection.create(
-      view.state.selection.ranges.map((range) =>
-        EditorSelection.range(
-          mapPosition(source, formatted, range.anchor, view.state.doc, formattedDoc),
-          mapPosition(source, formatted, range.head, view.state.doc, formattedDoc)
-        )
-      ),
+      view.state.selection.ranges.map((range) => EditorSelection.range(map(range.anchor), map(range.head))),
       view.state.selection.mainIndex
     ),
+    scrollIntoView: true,
   });
 }
 
@@ -148,7 +138,7 @@ function editorItems(view: EditorView, actions: EditorActions): ContextItem[] {
     { text: "Find", accelerator: "CmdOrCtrl+F", action: () => openSearchPanel(view) },
     "separator",
     { text: "Run", accelerator: "CmdOrCtrl+Enter", action: actions.run },
-    { text: "Step", accelerator: "F10", action: () => actions.step?.() },
+    { text: "Step", accelerator: "CmdOrCtrl+L", action: () => actions.step?.() },
     { text: "Assemble", action: actions.assemble },
   ];
 }
@@ -236,13 +226,6 @@ export default function CodeEditor({
             key: "Mod-Enter",
             run: () => {
               runRef.current();
-              return true;
-            },
-          },
-          {
-            key: "F10",
-            run: () => {
-              stepRef.current?.();
               return true;
             },
           },

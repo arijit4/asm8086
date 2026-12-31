@@ -1,5 +1,8 @@
-import type { AluValue, Snapshot } from "../emulator/machine";
+import { useEffect, useState, type ReactNode } from "react";
+import type { AluOp, AluValue, Snapshot } from "../emulator/machine";
 import { cn, groupBin, hex } from "../utils";
+import Diagram from "./alu/Diagram";
+import { explain } from "./alu/explain";
 
 const FLAGS = [
   { name: "CF", bit: 0 },
@@ -40,6 +43,57 @@ function Rows({ title, values }: { title: string; values: AluValue[] }) {
   );
 }
 
+/** The diagram and its steps; choosing a step lights up only that part. */
+function Walkthrough({ alu, snap, children }: { alu: AluOp; snap: Snapshot; children: ReactNode }) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  useEffect(() => setChosen(null), [alu.cycle, alu.op]);
+  const steps = explain(alu);
+  const active = new Set(steps.filter((_, i) => chosen === null || chosen === i).flatMap((step) => step.parts));
+
+  return (
+    <div className="alu-layout">
+      <div className="alu-diagram">
+        <Diagram alu={alu} snap={snap} active={active} />
+      </div>
+      <div className="alu-details">
+        <div className="mb-1 mt-3 flex items-center justify-between">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-faint">What happened</p>
+          <button
+            type="button"
+            onClick={() => setChosen(null)}
+            aria-pressed={chosen === null}
+            className={cn("rounded border px-2 py-0.5 text-[11px]", chosen === null ? "border-accent/40 text-accent" : "border-line text-muted hover:text-fg")}
+          >
+            Whole path
+          </button>
+        </div>
+        <ol className="space-y-1">
+          {steps.map((step, i) => (
+            <li key={i}>
+              <button
+                type="button"
+                onClick={() => setChosen(chosen === i ? null : i)}
+                aria-pressed={chosen === i}
+                className={cn(
+                  "flex w-full gap-2.5 rounded-md border px-2.5 py-1.5 text-left text-xs leading-relaxed",
+                  chosen === i ? "border-accent/40 bg-accent/10" : "border-line hover:bg-hover"
+                )}
+              >
+                <span className="font-mono font-bold text-accent">{i + 1}</span>
+                <span className="text-muted">
+                  <b className="text-fg">{step.title}. </b>
+                  {step.text}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function AluPanel({ snap }: { snap: Snapshot }) {
   const alu = snap.alu;
   if (!alu) {
@@ -58,41 +112,43 @@ export default function AluPanel({ snap }: { snap: Snapshot }) {
         <span className="ml-auto text-faint">instruction {alu.cycle}</span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
-        <table className="w-full border-collapse font-mono text-xs">
-          <thead className="text-[10px] uppercase tracking-wider text-muted">
-            <tr>
-              <th aria-label="Value" />
-              <th className="pt-2 pr-3 text-right font-semibold">Hex</th>
-              <th className="pt-2 pr-3 text-right font-semibold">Unsigned</th>
-              <th className="pt-2 pr-3 text-right font-semibold">Signed</th>
-              <th className="pt-2 text-right font-semibold">Binary</th>
-            </tr>
-          </thead>
-          <Rows title="In" values={alu.inputs} />
-          <Rows title="Out" values={alu.outputs} />
-        </table>
+      <div className="alu-body">
+        <Walkthrough alu={alu} snap={snap}>
+          <table className="mt-3 w-full border-collapse border-t border-line font-mono text-xs">
+            <thead className="text-[10px] uppercase tracking-wider text-muted">
+              <tr>
+                <th aria-label="Value" />
+                <th className="pt-2 pr-3 text-right font-semibold">Hex</th>
+                <th className="pt-2 pr-3 text-right font-semibold">Unsigned</th>
+                <th className="pt-2 pr-3 text-right font-semibold">Signed</th>
+                <th className="pt-2 text-right font-semibold">Binary</th>
+              </tr>
+            </thead>
+            <Rows title="In" values={alu.inputs} />
+            <Rows title="Out" values={alu.outputs} />
+          </table>
 
-        <p className="pb-1 pt-4 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-faint">
-          Flags, before → after
-        </p>
-        <ul className="grid grid-cols-6 gap-1 text-center font-mono text-xs">
-          {FLAGS.map(({ name, bit }) => {
-            const before = (alu.flagsBefore >> bit) & 1;
-            const after = (alu.flagsAfter >> bit) & 1;
-            return (
-              <li
-                key={name}
-                className={cn("rounded border py-1", before !== after ? "border-accent/40 bg-accent/10" : "border-line")}
-              >
-                <span className="block text-[10px] font-bold text-muted">{name}</span>
-                <span className={before !== after ? "text-accent" : "text-fg"}>
-                  {before} → {after}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+          <p className="pb-1 pt-4 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-faint">
+            Flags, before → after
+          </p>
+          <ul className="grid grid-cols-6 gap-1 text-center font-mono text-xs">
+            {FLAGS.map(({ name, bit }) => {
+              const before = (alu.flagsBefore >> bit) & 1;
+              const after = (alu.flagsAfter >> bit) & 1;
+              return (
+                <li
+                  key={name}
+                  className={cn("rounded border py-1", before !== after ? "border-accent/40 bg-accent/10" : "border-line")}
+                >
+                  <span className="block text-[10px] font-bold text-muted">{name}</span>
+                  <span className={before !== after ? "text-accent" : "text-fg"}>
+                    {before} → {after}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Walkthrough>
       </div>
     </section>
   );

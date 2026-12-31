@@ -51,11 +51,14 @@ export function Modal({
   onClose,
   children,
   className,
+  hideTitle = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  /** The title still names the dialog for screen readers. */
+  hideTitle?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -105,8 +108,8 @@ export function Modal({
           className
         )}
       >
-        <div className="mb-3 flex items-center justify-between gap-4">
-          <h2 className="text-sm font-semibold">{title}</h2>
+        <div className={cn("flex items-center justify-between gap-4", hideTitle ? "justify-end" : "mb-3")}>
+          {!hideTitle && <h2 className="text-sm font-semibold">{title}</h2>}
           <IconButton label="Close" onClick={onClose}>
             <X size={15} />
           </IconButton>

@@ -25,6 +25,7 @@ interface FileHandle {
 
 interface PickerOptions {
   suggestedName?: string;
+  multiple?: boolean;
   types?: Array<{ description: string; accept: Record<string, string[]> }>;
 }
 
@@ -87,13 +88,14 @@ async function writeHandle(handle: FileHandle, data: BufferSource | string) {
   await writable.close();
 }
 
-function pickWithInput(): Promise<File | null> {
+function pickWithInput(): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
+    input.multiple = true;
     input.accept = ".asm,.inc,.txt,text/plain";
-    input.onchange = () => resolve(input.files?.[0] ?? null);
-    input.oncancel = () => resolve(null);
+    input.onchange = () => resolve(Array.from(input.files ?? []));
+    input.oncancel = () => resolve([]);
     input.click();
   });
 }
@@ -107,33 +109,44 @@ function download(name: string, data: BlobPart) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Resolves to `null` when the user cancels. */
-export async function openDocument(): Promise<OpenedDoc | null> {
+/** The files the user picks, any number of them; none when cancelled. */
+export async function openDocuments(): Promise<OpenedDoc[]> {
   if (isTauri()) {
-    const opened = await invoke<{ path: string; name: string; content: string; encoding: DocFile["encoding"] } | null>(
-      "file_open"
-    );
-    return opened && toDoc({ name: opened.name, path: opened.path, encoding: opened.encoding }, opened.content);
+    const opened = await invoke<{ path: string; name: string; content: string; encoding: DocFile["encoding"] }[]>("file_open");
+    return opened.map((f) => toDoc({ name: f.name, path: f.path, encoding: f.encoding }, f.content));
   }
 
   const picker = (window as PickerWindow).showOpenFilePicker;
   if (!picker) {
-    const file = await pickWithInput();
-    if (!file) return null;
-    const { text, encoding } = await readFile(file);
-    return toDoc({ name: file.name, encoding }, text);
+    const docs: OpenedDoc[] = [];
+    for (const file of await pickWithInput()) {
+      const { text, encoding } = await readFile(file);
+      docs.push(toDoc({ name: file.name, encoding }, text));
+    }
+    return docs;
   }
 
   try {
-    const [handle] = await picker({ types: TYPES });
-    const file = await handle.getFile();
-    const { text, encoding } = await readFile(file);
-    return toDoc({ name: file.name, handle, encoding }, text);
+    const docs: OpenedDoc[] = [];
+    for (const handle of await picker({ types: TYPES, multiple: true })) {
+      const file = await handle.getFile();
+      const { text, encoding } = await readFile(file);
+      docs.push(toDoc({ name: file.name, handle, encoding }, text));
+    }
+    return docs;
   } catch (error) {
-    if (isAbort(error)) return null;
+    if (isAbort(error)) return [];
     throw error;
   }
 }
+
+export interface RecentFile {
+  name: string;
+  path: string;
+}
+
+/** Files opened or saved lately, newest first; desktop only. */
+export const recentFiles = () => (isTauri() ? invoke<RecentFile[]>("recent_files") : Promise.resolve([]));
 
 export interface TreeNode {
   name: string;

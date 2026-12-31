@@ -140,6 +140,7 @@ pub fn run() {
             emu_set_speed,
             emu_memory_read,
             files::file_open,
+            files::recent_files,
             files::folder_open,
             files::folder_scan,
             files::file_read,

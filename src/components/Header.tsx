@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  BookOpen, Calculator, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderInput, FolderOpen, Hammer, Keyboard, Minus, Monitor, Moon,
+  BookOpen, Calculator, Search, ChevronDown, CircleHelp, Columns2, FilePlus2, FolderInput, FolderOpen, Hammer, Keyboard, Minus, Monitor, Moon,
   Play, Plus, RefreshCw, Rows2, Save, SaveAll, Settings, Sun, Table2, Wrench, X,
 } from "lucide-react";
 import packageJson from "../../package.json";
-import type { Example } from "../examples";
+import type { Example, ExampleGroup } from "../examples";
 import { cn, type ReferenceToolName } from "../utils";
 import About from "./About";
+import ExamplesMenu from "./ExamplesMenu";
 import { Button, IconButton, Logo } from "./ui";
 
 export type Theme = "dark" | "light" | "system";
@@ -16,12 +17,13 @@ interface Props {
   onNew: () => void;
   onOpen: () => void;
   onOpenFolder: () => void;
+  onQuickOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onClose: () => void;
   onSplit: (direction: "row" | "column") => void;
   onOpenTool: (name: ReferenceToolName) => void;
-  examples: Example[];
+  examples: ExampleGroup[];
   onPickExample: (example: Example) => void;
   onAssemble: () => void;
   onRun: () => void;
@@ -41,9 +43,13 @@ interface Props {
   onShowUpdate: () => void;
   autoUpdate: boolean;
   onAutoUpdate: (enabled: boolean) => void;
+  onTour: () => void;
 }
 
 type MenuName = "file" | "examples" | "tools" | "settings";
+
+/** What the guided tour calls each menu. */
+const TOUR_TARGETS: Record<MenuName, string> = { file: "files", examples: "files", tools: "extras", settings: "settings" };
 
 function MenuItem({ icon, label, hint, onClick }: { icon?: ReactNode; label: ReactNode; hint?: string; onClick: () => void }) {
   return (
@@ -98,7 +104,7 @@ export default function Header(p: Props) {
   };
 
   const dropdown = (name: MenuName, trigger: ReactNode, content: ReactNode, className: string) => (
-    <div data-menu className="relative">
+    <div data-menu data-tour={TOUR_TARGETS[name]} className="relative">
       {trigger}
       {menu === name && (
         <div
@@ -138,6 +144,7 @@ export default function Header(p: Props) {
             <MenuItem icon={<FilePlus2 size={14} />} label="New" hint={isTauri() ? "Ctrl+N" : undefined} onClick={pick(p.onNew)} />
             <MenuItem icon={<FolderOpen size={14} />} label="Open…" hint="Ctrl+O" onClick={pick(p.onOpen)} />
             {isTauri() && <MenuItem icon={<FolderInput size={14} />} label="Open folder…" hint="Ctrl+Shift+O" onClick={pick(p.onOpenFolder)} />}
+            <MenuItem icon={<Search size={14} />} label="Go to file…" hint="Ctrl+P" onClick={pick(p.onQuickOpen)} />
             <div className="my-1 border-t border-line" />
             <MenuItem icon={<Save size={14} />} label="Save" hint="Ctrl+S" onClick={pick(p.onSave)} />
             <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint="Ctrl+Shift+S" onClick={pick(p.onSaveAs)} />
@@ -152,21 +159,8 @@ export default function Header(p: Props) {
         {dropdown(
           "examples",
           menuButton("examples", "Examples", <BookOpen size={14} />),
-          <div role="menu" className="max-h-[70vh] overflow-y-auto">
-            {p.examples.map((example) => (
-              <MenuItem
-                key={example.id}
-                label={
-                  <>
-                    <span className="block font-medium">{example.title}</span>
-                    <span className="block truncate text-[11px] text-muted">{example.tag}</span>
-                  </>
-                }
-                onClick={pick(() => p.onPickExample(example))}
-              />
-            ))}
-          </div>,
-          "left-0 w-72"
+          <ExamplesMenu groups={p.examples} onPick={(example) => pick(() => p.onPickExample(example))()} />,
+          "left-0 w-52"
         )}
 
         {dropdown(
@@ -180,11 +174,11 @@ export default function Header(p: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window (Ctrl+Shift+Enter)">
+          <Button data-tour="run" variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window (Ctrl+Shift+Enter)">
             <Hammer size={13} />
             <span className="topbar-label">Assemble</span>
           </Button>
-          <Button variant="primary" onClick={p.onRun} disabled={p.running} title="Run (Ctrl+Enter)">
+          <Button data-tour="run" variant="primary" onClick={p.onRun} disabled={p.running} title="Run (Ctrl+Enter)">
             <Play size={13} fill="currentColor" />
             <span className="topbar-label">{p.running ? "Running" : "Run"}</span>
           </Button>
@@ -249,17 +243,23 @@ export default function Header(p: Props) {
             "right-0 w-64"
           )}
 
-          <IconButton label="Keyboard shortcuts" onClick={() => p.onOpenTool("Shortcuts")}>
+          <IconButton data-tour="shortcuts" label="Keyboard shortcuts" onClick={() => p.onOpenTool("Shortcuts")}>
             <Keyboard size={15} />
           </IconButton>
 
-          <IconButton label="About" onClick={() => setHelpOpen(true)}>
+          <IconButton data-tour="about" label="About" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={15} />
           </IconButton>
         </div>
       </header>
 
-      {helpOpen && <About onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <About
+          onClose={() => setHelpOpen(false)}
+          onTour={() => {
+            setHelpOpen(false);
+            p.onTour();
+          }}
+        />}
     </>
   );
 }

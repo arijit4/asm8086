@@ -62,7 +62,7 @@ export default function StackPanel({ machine, snap }: { machine: Machine; snap: 
         {!depth ? (
           <p className="p-4 text-center text-xs text-faint">The stack is empty.</p>
         ) : (
-          <table className="w-full border-collapse font-mono text-xs">
+          <table data-tour="stack" className="w-full border-collapse font-mono text-xs">
             <thead className="sticky top-0 bg-bg text-[10px] uppercase tracking-wider text-muted">
               <tr className="border-b border-line">
                 <th className="px-3 py-1.5 text-left font-semibold">Address</th>

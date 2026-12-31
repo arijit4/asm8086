@@ -132,10 +132,11 @@ export default function EditorArea({
             className="absolute flex min-w-0 items-stretch border-b border-line bg-surface"
           >
             {layout.panes.get(pane.id)!.x === 0 && layout.panes.get(pane.id)!.y === 0 && leading && (
-              <div className="flex shrink-0 items-center border-r border-line px-1">{leading}</div>
+              <div data-tour="tree" className="flex shrink-0 items-center border-r border-line px-1">{leading}</div>
             )}
             <div
               role="tablist"
+              data-tour="tabs"
               onWheel={(event) => (event.currentTarget.scrollLeft += event.deltaY)}
               className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
               onDragOver={allowDrop}
@@ -188,6 +189,7 @@ export default function EditorArea({
                         { text: "Copy path", enabled: !!path, action: () => copyText(path!) },
                       ]);
                     }}
+                    onDoubleClick={() => ws.pin(id)}
                     onDrop={(event) => drop(event, index, id)}
                     onAuxClick={(event) => {
                       if (event.button === 1) void ws.close(id);
@@ -204,7 +206,7 @@ export default function EditorArea({
                       role="tab"
                       aria-selected={selected}
                       onClick={() => ws.activate(id)}
-                      className="h-full min-w-0 truncate pl-3 pr-1"
+                      className={cn("h-full min-w-0 truncate pl-3 pr-1", doc.preview && "italic")}
                     >
                       {name}
                     </button>
@@ -237,7 +239,7 @@ export default function EditorArea({
                 <Plus size={13} />
               </IconButton>
             </div>
-            <div className="flex shrink-0 items-center px-1">
+            <div data-tour="tabs" className="flex shrink-0 items-center px-1">
               {(["row", "column"] as const).map((direction) => (
                 <IconButton
                   key={direction}
@@ -279,6 +281,7 @@ export default function EditorArea({
             key={doc.id}
             style={paneStyle(layout.panes.get(ws.panes[index].id)!, "editor")}
             data-doc={doc.id}
+            data-tour="editor"
             className={cn("absolute overflow-hidden", ws.panes[index].active !== doc.id && "hidden")}
             onFocusCapture={() => ws.focusPane(index)}
             onPointerDownCapture={() => ws.focusPane(index)}

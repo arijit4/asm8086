@@ -1,4 +1,4 @@
-import { Bug, Star } from "lucide-react";
+import { Bug, Compass, Star } from "lucide-react";
 import packageJson from "../../package.json";
 import { openExternal } from "../openExternal";
 import { Button, Logo, Modal } from "./ui";
@@ -8,7 +8,7 @@ const ISSUE_URL = `${REPO_URL}/issues/new`;
 
 const open = (url: string) => void openExternal(url).catch((error: unknown) => console.error(`Unable to open ${url}`, error));
 
-export default function About({ onClose }: { onClose: () => void }) {
+export default function About({ onClose, onTour }: { onClose: () => void; onTour: () => void }) {
   return (
     <Modal title="About" hideTitle onClose={onClose} className="max-w-md">
       <div className="flex flex-col items-center text-center">
@@ -26,6 +26,9 @@ export default function About({ onClose }: { onClose: () => void }) {
           </Button>
           <Button variant="outline" title={ISSUE_URL} onClick={() => open(ISSUE_URL)}>
             <Bug size={13} /> Report an issue
+          </Button>
+          <Button variant="outline" onClick={onTour}>
+            <Compass size={13} /> Take the tour
           </Button>
         </div>
       </div>

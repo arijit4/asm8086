@@ -14,10 +14,10 @@ const requestedToolName = new URLSearchParams(window.location.search).get("toolW
 const toolName = validToolNames.find((name) => name === requestedToolName);
 const referenceName = REFERENCE_TOOLS.find((name) => name === requestedToolName) as ReferenceToolName | undefined;
 installContextMenu();
-void revealWindow().catch((error: unknown) => console.error("Unable to show the window.", error));
+const revealed = revealWindow().catch((error: unknown) => console.error("Unable to show the window.", error));
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {referenceName ? <ReferenceWindow name={referenceName} /> : toolName ? <ToolWindow name={toolName} /> : <App />}
+    {referenceName ? <ReferenceWindow name={referenceName} /> : toolName ? <ToolWindow name={toolName} revealed={revealed} /> : <App />}
   </StrictMode>
 );
 // Tool windows dismiss theirs once they have data to show.

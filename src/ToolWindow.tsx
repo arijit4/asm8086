@@ -10,6 +10,7 @@ import MemoryPanel from "./components/MemoryPanel";
 import TracePanel from "./components/TracePanel";
 import StackPanel from "./components/StackPanel";
 import AluPanel from "./components/AluPanel";
+import { ToolWindowTour } from "./components/Tour";
 import { dismissSplash } from "./splash";
 import { installSessionKeys, type SessionAction } from "./sessionKeys";
 import { watchMinimized } from "./cpuMinimized";
@@ -18,7 +19,7 @@ import { CPU_TOOLS, EXECUTION_SPEEDS, savedSpeedIdx, TOOL_WINDOW_SIZE, WINDOW_BA
 export type ToolWindowName = "CPU" | CpuToolName;
 type LaunchableTool = CpuToolName;
 
-export default function ToolWindow({ name }: { name: ToolWindowName }) {
+export default function ToolWindow({ name, revealed }: { name: ToolWindowName; revealed: Promise<void> }) {
   const machineRef = useRef<Machine | null>(null);
   if (!machineRef.current) machineRef.current = new Machine();
   const machine = machineRef.current;
@@ -197,6 +198,7 @@ export default function ToolWindow({ name }: { name: ToolWindowName }) {
       ) : (
         <TracePanel machine={machine} />
       )}
+      {isTauri() && <ToolWindowTour name={name} revealed={revealed} />}
     </main>
   );
 }

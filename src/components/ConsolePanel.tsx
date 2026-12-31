@@ -162,6 +162,7 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
         ref={wrapRef}
         tabIndex={0}
         aria-label="Program screen"
+        data-tour="console"
         onKeyDown={onKeyDown}
         onKeyPress={onKeyPress}
         onFocus={() => setSelected(true)}

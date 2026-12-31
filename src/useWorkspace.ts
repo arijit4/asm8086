@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import {
-  openDocument,
+  openDocuments,
   openFolder as pickFolder,
   readDocument,
   readDropped,
@@ -25,6 +25,8 @@ export interface Doc {
   untitled: string;
   /** file name of the built-in example this started as */
   example?: string;
+  /** Only being looked at: the next such file takes over its tab. */
+  preview?: boolean;
 }
 
 export interface Pane {
@@ -79,14 +81,20 @@ export function useWorkspace({
   }));
   // Async actions and window-level listeners need the value as of *now*.
   const ref = useRef(state);
+  /** tabs in the order they were last in front, newest first */
+  const usedRef = useRef<number[]>([0]);
   const update = (change: (current: State) => State) => {
     ref.current = change(ref.current);
+    const front = ref.current.panes[ref.current.focused].active;
+    usedRef.current = [front, ...usedRef.current.filter((id) => id !== front)];
     setState(ref.current);
   };
 
   const [asking, setAsking] = useState<number | null>(null);
   const answerRef = useRef<((choice: Choice) => void) | null>(null);
   const busyRef = useRef(false);
+  /** paths of closed tabs, the latest last */
+  const closedRef = useRef<string[]>([]);
 
   const find = (id: number) => ref.current.docs.find((doc) => doc.id === id);
   const activeId = () => ref.current.panes[ref.current.focused].active;
@@ -100,16 +108,30 @@ export function useWorkspace({
 
   const focusPane = (index: number) => update((s) => (s.focused === index ? s : { ...s, focused: index }));
 
-  /** Adds a tab to the focused pane, replacing it if it is an empty untitled one. */
+  /** Keeps a previewed tab. */
+  const pin = (id: number) =>
+    update((s) =>
+      s.docs.some((doc) => doc.id === id && doc.preview)
+        ? { ...s, docs: s.docs.map((doc) => (doc.id === id ? { ...doc, preview: false } : doc)) }
+        : s
+    );
+
+  /**
+   * Adds a tab to the focused pane. It takes the place of an empty untitled one,
+   * and a preview takes the place of the pane's last preview.
+   */
   const addDoc = (content: string, extra: Partial<Doc> = {}) => {
     const id = nextId.current++;
     update((s) => {
       const pane = s.panes[s.focused];
       const current = s.docs.find((doc) => doc.id === pane.active)!;
-      const replace = (extra.file || extra.example) && isBlank(current);
-      const docs = replace ? s.docs.filter((doc) => doc !== current) : s.docs;
-      const tabs = replace
-        ? pane.tabs.map((tab) => (tab === current.id ? id : tab))
+      const previewed = extra.preview
+        ? s.docs.find((doc) => doc.preview && !isDirty(doc) && pane.tabs.includes(doc.id))
+        : undefined;
+      const replaced = (extra.file || extra.example) && isBlank(current) ? current : previewed;
+      const docs = replaced ? s.docs.filter((doc) => doc !== replaced) : s.docs;
+      const tabs = replaced
+        ? pane.tabs.map((tab) => (tab === replaced.id ? id : tab))
         : [...pane.tabs.slice(0, pane.tabs.indexOf(pane.active) + 1), id, ...pane.tabs.slice(pane.tabs.indexOf(pane.active) + 1)];
       return {
         ...s,
@@ -125,11 +147,13 @@ export function useWorkspace({
     if (busyRef.current) return;
     busyRef.current = true;
     try {
-      const opened = await openDocument();
-      if (!opened) return;
-      const existing = ref.current.docs.find((doc) => doc.file?.path && doc.file.path === opened.file.path);
-      if (existing) activate(existing.id);
-      else addDoc(opened.content, { file: opened.file });
+      for (const opened of await openDocuments()) {
+        const existing = ref.current.docs.find((doc) => doc.file?.path && doc.file.path === opened.file.path);
+        if (existing) {
+          pin(existing.id);
+          activate(existing.id);
+        } else addDoc(opened.content, { file: opened.file });
+      }
     } catch (error) {
       console.error("Unable to open the file.", error);
       notify(`Couldn't open the file. ${String(error)}`, true);
@@ -138,17 +162,20 @@ export function useWorkspace({
     }
   };
 
-  /** Opens a file from the folder tree, or brings its tab forward. */
-  const openPath = async (path: string) => {
-    const open = () => ref.current.docs.find((doc) => doc.file?.path === path);
-    const existing = open();
-    if (existing) return activate(existing.id);
+  /** Opens a file by its path, or brings its tab forward. */
+  const openPath = async (path: string, preview = false) => {
+    const show = () => {
+      const doc = ref.current.docs.find((d) => d.file?.path === path);
+      if (!doc) return false;
+      if (!preview) pin(doc.id);
+      activate(doc.id);
+      return true;
+    };
+    if (show()) return;
     try {
       const { content, file } = await readDocument(path);
       // A second click may have opened it while this one was reading.
-      const added = open();
-      if (added) activate(added.id);
-      else addDoc(content, { file });
+      if (!show()) addDoc(content, { file, preview });
     } catch (error) {
       console.error("Unable to open the file.", error);
       notify(`Couldn't open the file. ${String(error)}`, true);
@@ -192,7 +219,7 @@ export function useWorkspace({
     update((s) => ({
       ...s,
       docs: s.docs.map((doc) =>
-        doc.id === id ? { ...doc, code, untitled: doc.untitled || (doc.file ? "" : freeUntitledName(s.docs)) } : doc
+        doc.id === id ? { ...doc, code, preview: false, untitled: doc.untitled || (doc.file ? "" : freeUntitledName(s.docs)) } : doc
       ),
     }));
 
@@ -209,7 +236,7 @@ export function useWorkspace({
       if (!result) return false;
       update((s) => ({
         ...s,
-        docs: s.docs.map((d) => (d.id === id ? { ...d, file: result, saved: content, example: undefined } : d)),
+        docs: s.docs.map((d) => (d.id === id ? { ...d, file: result, saved: content, example: undefined, preview: false } : d)),
       }));
       // A clean tab still showing the file we just overwrote would be stale.
       const stale = ref.current.docs.find((d) => d.id !== id && result.path && d.file?.path === result.path && !isDirty(d));
@@ -269,7 +296,17 @@ export function useWorkspace({
   };
 
   const close = async (id = activeId()) => {
-    if (await confirmDiscard(id)) remove(id);
+    if (!(await confirmDiscard(id))) return;
+    const path = find(id)?.file?.path;
+    if (path) closedRef.current.push(path);
+    remove(id);
+  };
+
+  const reopenClosed = async () => {
+    let path = closedRef.current.pop();
+    // Skip any that have been opened again since.
+    while (path && ref.current.docs.some((doc) => doc.file?.path === path)) path = closedRef.current.pop();
+    if (path) await openPath(path);
   };
 
   /** For quitting: asks about each unsaved document in turn. */
@@ -281,7 +318,8 @@ export function useWorkspace({
   };
 
   /** Moves a tab before `beforeId` (or to the end) of a pane. */
-  const moveTab = (id: number, toPane: number, beforeId: number | null) =>
+  const moveTab = (id: number, toPane: number, beforeId: number | null) => {
+    pin(id);
     update((s) => {
       const from = s.panes.findIndex((pane) => pane.tabs.includes(id));
       const target = s.panes[toPane];
@@ -300,6 +338,7 @@ export function useWorkspace({
       panes = panes.filter((pane) => pane.tabs.length);
       return { ...s, layout, panes, focused: panes.findIndex((pane) => pane.id === target.id) };
     });
+  };
 
   /** Whether dropping the tab on that side of a pane would give it a pane of its own. */
   const canSplitWith = (id: number, toPane: number) => {
@@ -319,6 +358,7 @@ export function useWorkspace({
       return;
     }
     if (!canSplitWith(id, toPane)) return;
+    pin(id);
     const paneId = nextId.current++;
     const splitId = nextId.current++;
     const before = zone === "left" || zone === "top";
@@ -342,6 +382,7 @@ export function useWorkspace({
 
   /** Opens a pane after the focused one and puts the current tab (or a new file) in it. */
   const split = (direction: SplitDirection) => {
+    pin(activeId());
     const paneId = nextId.current++;
     const blankId = nextId.current++;
     const splitId = nextId.current++;
@@ -392,6 +433,16 @@ export function useWorkspace({
     openFile,
     openFolder,
     openPath,
+    pin,
+    reopenClosed,
+    /** Open documents, the one used last first and the one in front at the end. */
+    byLastUse: () => {
+      const rank = (id: number) => {
+        const at = usedRef.current.indexOf(id);
+        return at === 0 ? Infinity : at < 0 ? Number.MAX_SAFE_INTEGER : at;
+      };
+      return [...ref.current.docs].sort((a, b) => rank(a.id) - rank(b.id));
+    },
     openDropped,
     openExample,
     edit,

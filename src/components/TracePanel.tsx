@@ -332,7 +332,7 @@ export default function TracePanel({ machine }: { machine: Machine }) {
       )}
 
       <div ref={traceViewport} onScroll={updateAutoScroll} className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse font-mono text-xs">
+        <table data-tour="trace" className="w-full border-collapse font-mono text-xs">
           <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-wider text-faint">
             <tr>
               <th className="whitespace-nowrap border-b border-line px-2 py-1 text-right">#</th>

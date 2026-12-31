@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, Folder, FolderInput, FolderOpen, RefreshCw, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, Folder, FolderInput, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw } from "lucide-react";
 import { copyText, showContextMenu } from "../contextMenu";
 import type { FolderTree, TreeNode } from "../files";
 import { cn } from "../utils";
@@ -8,7 +8,9 @@ import { Button, IconButton } from "./ui";
 
 const WIDTH_KEY = "emu8086.tree-width";
 const DEFAULT_WIDTH = 220;
-const clamp = (width: number) => Math.min(480, Math.max(140, width));
+/** Room for the header and the "Open folder…" button, each on one line. */
+const MIN_WIDTH = 200;
+const clamp = (width: number) => Math.min(480, Math.max(MIN_WIDTH, width));
 
 /** The folders leading to `path`, outermost first; `null` if it isn't listed. */
 function foldersAbove(nodes: TreeNode[], path: string): string[] | null {
@@ -29,11 +31,34 @@ const Guides = ({ depth }: { depth: number }) => (
   </span>
 );
 
+/**
+ * Shows or hides the tree. One button in one place: at the start of the tab bar
+ * while the tree is hidden, at the start of its header while it is shown.
+ */
+export function TreeToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const Icon = shown ? PanelLeftClose : PanelLeftOpen;
+  return (
+    <IconButton
+      data-tree-toggle
+      label={`${shown ? "Hide" : "Show"} file tree (Ctrl+B)`}
+      aria-expanded={shown}
+      onClick={() => {
+        onToggle();
+        // The keyboard follows the button to its other home.
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-tree-toggle]")?.focus());
+      }}
+    >
+      <Icon size={14} />
+    </IconButton>
+  );
+}
+
 interface Props {
   folder: FolderTree | null;
   /** path of the file in front */
   activePath?: string;
-  onOpenFile: (path: string) => void;
+  /** `preview` for a single click, which only looks at the file */
+  onOpenFile: (path: string, preview: boolean) => void;
   onOpenFolder: () => void;
   onRefresh: () => void;
   onClose: () => void;
@@ -78,12 +103,13 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
         <li key={node.path}>
           <button
             type="button"
-            onClick={() => (isFolder ? toggle(node.path) : onOpenFile(node.path))}
+            onClick={() => (isFolder ? toggle(node.path) : onOpenFile(node.path, true))}
+            onDoubleClick={() => !isFolder && onOpenFile(node.path, false)}
             onContextMenu={(event) =>
               showContextMenu(event, [
                 node.children
                   ? { text: open ? "Collapse" : "Expand", action: () => toggle(node.path) }
-                  : { text: "Open", action: () => onOpenFile(node.path) },
+                  : { text: "Open", action: () => onOpenFile(node.path, false) },
                 "separator",
                 { text: "Copy path", action: () => copyText(node.path) },
                 { text: "Copy name", action: () => copyText(node.name) },
@@ -120,8 +146,11 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
           ]);
         }}
         aria-label="File tree" style={{ width }} className="flex min-h-0 shrink-0 flex-col bg-surface">
-        <header className="flex h-[33px] shrink-0 items-center gap-0.5 border-b border-line pl-3 pr-1">
-          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <header className="flex h-[33px] shrink-0 items-center gap-0.5 border-b border-line px-1">
+          <div data-tour="tree" className="flex shrink-0">
+            <TreeToggle shown onToggle={onClose} />
+          </div>
+          <span className="min-w-0 flex-1 truncate pl-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
             Explorer
           </span>
           {folder && (
@@ -137,13 +166,10 @@ export default function FileTree({ folder, activePath, onOpenFile, onOpenFolder,
               </IconButton>
             </>
           )}
-          <IconButton label="Hide file tree" onClick={onClose}>
-            <X size={13} />
-          </IconButton>
         </header>
         {!folder ? (
           <div className="p-3">
-            <Button variant="outline" onClick={onOpenFolder}>
+            <Button variant="outline" className="whitespace-nowrap" onClick={onOpenFolder}>
               <FolderInput size={13} /> Open folder…
             </Button>
           </div>

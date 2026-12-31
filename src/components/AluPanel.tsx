@@ -52,7 +52,7 @@ function Walkthrough({ alu, snap, children }: { alu: AluOp; snap: Snapshot; chil
 
   return (
     <div className="alu-layout">
-      <div className="alu-diagram">
+      <div data-tour="alu" className="alu-diagram">
         <Diagram alu={alu} snap={snap} active={active} />
       </div>
       <div className="alu-details">

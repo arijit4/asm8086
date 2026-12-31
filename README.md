@@ -20,6 +20,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 **Editor**
 - Several files in tabs
+- Open files as in VS Code: preview tabs, Go to file (`Ctrl + P`), recent files, and reopening closed tabs
 - Split views: drag a tab to any edge of the editor
 - Syntax highlighting
 - Code completion that offers only what fits the instruction and operand
@@ -35,7 +36,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 - Open and save local files
 - DOS (code page 437) text files
 - Native right-click menus
-- Built-in examples
+- Over 30 built-in examples, grouped by topic
 - Light, dark and system themes
 
 **Running and debugging**
@@ -65,6 +66,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 - Remembers where you put each window
 - Auto-update (from version 2.2.0)
 - Setting to turn auto-update off
+- Guided tour of the main features, offered the first time you open the app
 
 ## asm8086 compared with emu8086
 
@@ -101,7 +103,7 @@ A modern, open-source alternative to **emu8086**: write, run and debug Intel 808
 
 ## What the emulator supports
 
-- **Source:** `.MODEL`, `.STACK`, `.DATA`, `.CODE`, `PROC`, `DB`, `DW`, `DD`, `DUP`, `EQU`, `ORG` and `MACRO` / `ENDM` with `LOCAL`; `.com`-style programs that start with `ORG 100h` need no segments
+- **Source:** `.MODEL`, `.STACK`, `.DATA`, `.CODE`, `PROC`, `DB`, `DW`, `DD`, `DUP`, `EQU`, `$` (the current data offset, and `JMP $`), `ORG` and `MACRO` / `ENDM` with `LOCAL`; `.com`-style programs that start with `ORG 100h` need no segments
 - **DOS `INT 21h`:** `AH` = 01, 02, 06, 08, 09, 0A, 0B, 0C, 25, 2A, 2C, 30, 35, 4C
 - **BIOS video `INT 10h`:** `AH` = 00, 02, 03, 06, 07, 0A, 0E (scrolling only clears the screen)
 - **BIOS keyboard `INT 16h`:** `AH` = 00, 01

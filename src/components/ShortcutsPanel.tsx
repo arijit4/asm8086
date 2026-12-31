@@ -35,7 +35,9 @@ const GROUPS: Group[] = [
     title: "Files",
     shortcuts: [
       ["New file", "Ctrl+N"],
-      ["Open file", "Ctrl+O"],
+      ["Open files", "Ctrl+O"],
+      ["Go to file", "Ctrl+P"],
+      ["Reopen closed file", "Ctrl+Shift+T"],
       ["Open folder", "Ctrl+Shift+O"],
       ["Save", "Ctrl+S"],
       ["Save as", "Ctrl+Shift+S"],

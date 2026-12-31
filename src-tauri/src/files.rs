@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::emulator::charset;
@@ -170,17 +170,78 @@ fn read(path: &Path, granted: &GrantedPaths) -> Result<OpenedFile, String> {
     })
 }
 
+const RECENT_FILES: usize = 20;
+
+#[derive(Serialize)]
+pub struct RecentFile {
+    path: String,
+    name: String,
+}
+
+/// Puts `path` at the front of the list kept in `list`. Only paths that came
+/// through a dialog get here, so what is in the list may be opened again.
+fn remember(list: &Path, path: &str) {
+    let mut paths = recent_paths(list);
+    paths.retain(|other| other != path);
+    paths.insert(0, path.to_owned());
+    paths.truncate(RECENT_FILES);
+    // Losing the list costs nothing worth reporting.
+    if let Some(folder) = list.parent() {
+        let _ = fs::create_dir_all(folder);
+    }
+    if let Ok(json) = serde_json::to_string(&paths) {
+        let _ = fs::write(list, json);
+    }
+}
+
+fn recent_paths(list: &Path) -> Vec<String> {
+    fs::read(list)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn recent_list(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|folder| folder.join("recent-files.json"))
+}
+
+fn note(app: &AppHandle, path: &str) {
+    if let Some(list) = recent_list(app) {
+        remember(&list, path);
+    }
+}
+
 // These commands are `async` so the blocking dialogs stay off the main thread.
+
+/// The files opened or saved lately that still exist, newest first.
+#[tauri::command]
+pub async fn recent_files(app: AppHandle, granted: State<'_, GrantedPaths>) -> Result<Vec<RecentFile>, String> {
+    let Some(list) = recent_list(&app) else {
+        return Ok(Vec::new());
+    };
+    let mut files = Vec::new();
+    for path in recent_paths(&list) {
+        let file = PathBuf::from(&path);
+        if file.is_file() {
+            granted.grant(&file)?;
+            files.push(RecentFile { name: file_name(&file), path });
+        }
+    }
+    Ok(files)
+}
 
 #[tauri::command]
 pub async fn file_open(
     app: AppHandle,
     granted: State<'_, GrantedPaths>,
-) -> Result<Option<OpenedFile>, String> {
-    let Some(picked) = dialog(&app).blocking_pick_file() else {
-        return Ok(None);
-    };
-    read(&into_path(picked)?, &granted).map(Some)
+) -> Result<Vec<OpenedFile>, String> {
+    let mut opened = Vec::new();
+    for picked in dialog(&app).blocking_pick_files().unwrap_or_default() {
+        let file = read(&into_path(picked)?, &granted)?;
+        note(&app, &file.path);
+        opened.push(file);
+    }
+    Ok(opened)
 }
 
 #[tauri::command]
@@ -220,12 +281,14 @@ pub async fn folder_scan(path: String, granted: State<'_, GrantedPaths>) -> Resu
 
 /// Opens a file listed in the tree.
 #[tauri::command]
-pub async fn file_read(path: String, granted: State<'_, GrantedPaths>) -> Result<OpenedFile, String> {
+pub async fn file_read(path: String, app: AppHandle, granted: State<'_, GrantedPaths>) -> Result<OpenedFile, String> {
     let path = PathBuf::from(path);
     if !granted.contains(&path)? {
         return Err("This file isn't part of an opened folder.".into());
     }
-    read(&path, &granted)
+    let file = read(&path, &granted)?;
+    note(&app, &file.path);
+    Ok(file)
 }
 
 #[tauri::command]
@@ -259,16 +322,32 @@ pub async fn file_save_as(
     let path = into_path(picked)?;
     let encoding = write(&path, &content, encoding)?;
     granted.grant(&path)?;
-    Ok(Some(SavedFile {
+    let saved = SavedFile {
         name: file_name(&path),
         path: path.to_string_lossy().into_owned(),
         encoding,
-    }))
+    };
+    note(&app, &saved.path);
+    Ok(Some(saved))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_files_are_newest_first_without_repeats() {
+        let list = std::env::temp_dir().join(format!("asm8086-recent-{}.json", std::process::id()));
+        for path in ["a.asm", "b.asm", "a.asm"] {
+            remember(&list, path);
+        }
+        assert_eq!(recent_paths(&list), ["a.asm", "b.asm"]);
+        for n in 0..30 {
+            remember(&list, &format!("{n}.asm"));
+        }
+        assert_eq!(recent_paths(&list).len(), RECENT_FILES);
+        fs::remove_file(list).unwrap();
+    }
 
     #[test]
     fn the_tree_lists_sources_folders_first_and_grants_them() {

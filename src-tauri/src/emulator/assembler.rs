@@ -706,6 +706,19 @@ fn parse_data_values(
             return Err(format!("line {line}: DUP nesting is too deep"));
         }
         let p = part.trim();
+        // `$` is where this value is about to go.
+        let here;
+        let ctx = if p.contains('$') {
+            let mut consts = ctx.consts.clone();
+            consts.insert("$".to_owned(), data.len() as i64);
+            here = ExprCtx {
+                consts,
+                data_labels: ctx.data_labels.clone(),
+            };
+            &here
+        } else {
+            ctx
+        };
         if p == "?" || p.is_empty() {
             data.resize(data.len() + unit, 0);
             return Ok(());
@@ -961,9 +974,16 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     }
                 }
             }
-            let ctx = || ExprCtx {
-                consts: consts.clone(),
-                data_labels: data_labels.clone(),
+            // In data, `$` is the next free offset: `len EQU $ - msg`.
+            let ctx = || {
+                let mut consts = consts.clone();
+                if section == "data" {
+                    consts.insert("$".to_owned(), data.len() as i64);
+                }
+                ExprCtx {
+                    consts,
+                    data_labels: data_labels.clone(),
+                }
             };
             if let Some((name, rest)) = extract_identifier_prefix(&text) {
                 if let Some(expr) = starts_word(rest, "EQU") {
@@ -1125,6 +1145,10 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                         ops.push(parse_operand(&part, &ctx(), line_no)?);
                     }
                 }
+                let jumps_here = |operand: &Operand| matches!(operand, Operand::Label { name, .. } if name == "$");
+                if (op != "JMP" || ops.len() != 1) && ops.iter().any(jumps_here) {
+                    return Err(format!("line {line_no}: in code, $ only works as JMP $"));
+                }
                 instructions.push(Instruction {
                     op,
                     rep,
@@ -1155,7 +1179,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
     }
 
     if errors.is_empty() {
-        for ins in &mut instructions {
+        for (index, ins) in instructions.iter_mut().enumerate() {
             if !BRANCHES.contains(&ins.op.as_str()) || ins.op == "RET" || ins.op == "RETF" {
                 continue;
             }
@@ -1167,6 +1191,8 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                 continue;
             };
             match op0 {
+                // `JMP $` stays where it is.
+                Operand::Label { name, target } if name == "$" => *target = index as isize,
                 Operand::Label { name, target } => {
                     if let Some(value) = code_labels.get(&name.to_ascii_lowercase()) {
                         *target = *value as isize;
@@ -1230,6 +1256,30 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dollar_is_the_current_data_offset() {
+        let program = assemble(
+            ".DATA\nmsg DB 'Hello'\nlen EQU $ - msg\nn DB $ - msg\nhere DW $, $\ncopy DB len DUP(?)\nsize = $ - msg\n.CODE\nmain: MOV CX, len\nMOV DX, size\nJMP $\nEND main",
+        );
+        assert!(program.ok, "{:?}", program.errors);
+        // len = 5; `n` sits at 5 and each word of `here` holds its own offset.
+        assert_eq!(&program.data[5..10], &[5, 6, 0, 8, 0]);
+        assert_eq!(program.data.len(), 15);
+        assert!(matches!(program.instructions[0].ops[1], Operand::Imm { value: 5 }));
+        assert!(matches!(program.instructions[1].ops[1], Operand::Imm { value: 15 }));
+        assert!(matches!(program.instructions[2].ops[0], Operand::Label { target: 2, .. }));
+    }
+
+    #[test]
+    fn dollar_works_without_segments_and_is_refused_elsewhere_in_code() {
+        let flat = assemble("ORG 100h\nMOV CX, len\nRET\nmsg DB 'abc'\nlen EQU $ - msg");
+        assert!(flat.ok, "{:?}", flat.errors);
+        assert!(matches!(flat.instructions[0].ops[1], Operand::Imm { value: 3 }));
+        for source in [".CODE\nMOV AX, $", ".CODE\nJNZ $", ".CODE\nMOV AX, $ + 2"] {
+            assert!(!assemble(source).ok, "{source}");
+        }
+    }
 
     #[test]
     fn assembles_sections_data_operands_and_forward_branch() {

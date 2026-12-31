@@ -215,7 +215,7 @@ export default function MemoryPanel({ machine, snap }: { machine: Machine; snap:
       className="mem-body flex h-full w-full min-h-0 flex-col overflow-hidden"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <div role="group" aria-label="Part of memory" className="flex rounded-md border border-line p-0.5">
+        <div data-tour="memory-go" role="group" aria-label="Part of memory" className="flex rounded-md border border-line p-0.5">
           {PLACES.map((place) => (
             <button
               key={place.id}
@@ -231,6 +231,7 @@ export default function MemoryPanel({ machine, snap }: { machine: Machine; snap:
           ))}
         </div>
         <form
+          data-tour="memory-go"
           className="flex items-center gap-1"
           onSubmit={(event) => {
             event.preventDefault();
@@ -255,10 +256,10 @@ export default function MemoryPanel({ machine, snap }: { machine: Machine; snap:
         </form>
         {notFound && <span className="text-[11px] text-danger">No variable or address like that</span>}
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={toggleMarks} aria-pressed={marks} title="Mark where each variable is among the bytes" className={cn("flex h-7 items-center gap-1 rounded-md border px-2 text-[11px]", marks ? "border-accent/40 bg-accent/10 text-accent" : "border-line text-muted hover:text-fg")}>
+          <button data-tour="memory-marks" type="button" onClick={toggleMarks} aria-pressed={marks} title="Mark where each variable is among the bytes" className={cn("flex h-7 items-center gap-1 rounded-md border px-2 text-[11px]", marks ? "border-accent/40 bg-accent/10 text-accent" : "border-line text-muted hover:text-fg")}>
             <Tag size={12} /> Show variables
           </button>
-          <button type="button" onClick={locateWrite} disabled={snap.lastWrite === null} title={snap.lastWrite === null ? "Nothing has been written yet" : "Show the last changed byte"} className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-muted enabled:hover:text-accent disabled:opacity-40">
+          <button data-tour="memory-marks" type="button" onClick={locateWrite} disabled={snap.lastWrite === null} title={snap.lastWrite === null ? "Nothing has been written yet" : "Show the last changed byte"} className="flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-muted enabled:hover:text-accent disabled:opacity-40">
             <Crosshair size={12} /> Last change
           </button>
           <button type="button" onClick={() => turnPage(-PAGE)} disabled={view.top === 0} aria-label="Previous memory page" title="Previous 256 bytes" className={tool}>

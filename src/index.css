@@ -125,6 +125,8 @@ input[type="checkbox"] {
 
 /* ---------- console ---------- */
 .crt-line {
+  /* Every character the same width, box and block ones too, so art lines up. */
+  font-family: "Cascadia Mono", Consolas, monospace;
   min-height: 1.25em;
   white-space: pre;
   line-height: 1.25; /* keeps box-drawing characters joined */

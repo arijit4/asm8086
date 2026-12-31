@@ -411,7 +411,7 @@ export default function CpuPanel({
           {running ? <Pause size={12} /> : <Play size={12} />}
           {running ? "Pause" : snap.status === "paused" ? "Resume" : "Run"}
         </button>
-        <div className="flex divide-x divide-line overflow-hidden rounded-md border border-line">
+        <div data-tour="step-controls" className="flex divide-x divide-line overflow-hidden rounded-md border border-line">
           <button type="button" onClick={onStepBack} disabled={!onStepBack || running || waiting || !snap.canStepBack} title="Step back (Ctrl+H)" aria-label="Step back" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
             <StepBack size={13} />
           </button>
@@ -437,7 +437,7 @@ export default function CpuPanel({
         </div>
       </header>
 
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-muted">
+      <div data-tour="speed" className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-muted">
         <span className="text-[11px]" title="Instructions run each second (Ctrl+Minus slower, Ctrl+Plus faster)">
           Speed<span className="text-faint">/s</span>
         </span>
@@ -474,7 +474,9 @@ export default function CpuPanel({
         </div>
 
         {/* general registers */}
-        <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} onInspect={setInspected} />
+        <div data-tour="registers">
+          <GeneralTable regs={r} binMode={binMode} changeKey={changeKey} onInspect={setInspected} />
+        </div>
 
         {/* segments + pointers side by side */}
         <div className="flex gap-3 border-t border-line pt-1.5">
@@ -509,7 +511,7 @@ export default function CpuPanel({
         </div>
 
         {/* flags */}
-        <div className="border-t border-line pt-1.5">
+        <div data-tour="flags" className="border-t border-line pt-1.5">
           <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-faint">
             <Flag size={8} />
             Flags
@@ -523,7 +525,7 @@ export default function CpuPanel({
         </div>
       </div>
 
-      <footer className="grid shrink-0 grid-cols-5 gap-1 border-t border-line p-2">
+      <footer data-tour="tools" className="grid shrink-0 grid-cols-5 gap-1 border-t border-line p-2">
         {CPU_TOOLS.map((tool) => {
           const isOpen = openTools.includes(tool);
           const Icon = TOOL_ICONS[tool];

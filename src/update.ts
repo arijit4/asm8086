@@ -55,6 +55,40 @@ async function canSelfUpdate() {
   return [BundleType.Nsis, BundleType.Msi, BundleType.AppImage, BundleType.App].includes(type);
 }
 
+/**
+ * Asks the updater, which reads latest.json from the release downloads. Unlike
+ * GitHub's API, those have no hourly limit per network. `null` means up to date.
+ */
+async function findWithUpdater() {
+  const update = await check();
+  if (!update) return null;
+  const tag = `v${update.version}`;
+  const release: GitHubRelease = { tag_name: tag, name: "", html_url: `${RELEASES_URL}/tag/${tag}`, assets: [] };
+  return { release, update };
+}
+
+/** For the web build, and for when a release has no usable latest.json. */
+async function findWithApi(current: Version) {
+  const response = await fetch(LATEST_RELEASE_API, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
+  const release = (await response.json()) as GitHubRelease;
+  const version = releaseVersion(release);
+  return version && isNewer(version, current) ? { release, update: null } : null;
+}
+
+async function findNewer(current: Version) {
+  if (isTauri()) {
+    try {
+      return await findWithUpdater();
+    } catch (error) {
+      console.warn("The updater couldn't check; asking GitHub instead.", error);
+    }
+  }
+  return findWithApi(current);
+}
+
 /** `confirmRestart` resolves to `true` once it is safe to close the app. */
 export function useUpdateCheck(confirmRestart: () => Promise<boolean>) {
   const [release, setRelease] = useState<GitHubRelease | null>(null);
@@ -99,33 +133,25 @@ export function useUpdateCheck(confirmRestart: () => Promise<boolean>) {
     setChecking(true);
     setVerdict(null);
     try {
-      const response = await fetch(LATEST_RELEASE_API, {
-        headers: { Accept: "application/vnd.github+json" },
-      });
-      if (!response.ok) {
-        setVerdict("Unable to check for updates.");
-        return;
-      }
-
-      const latest = (await response.json()) as GitHubRelease;
-      const latestVersion = releaseVersion(latest);
-      if (!latestVersion || !isNewer(latestVersion, currentVersion)) {
+      // An update already in hand may be downloaded, so keep it.
+      const held = updateRef.current;
+      const found = await findNewer(currentVersion);
+      if (!found) {
         setRelease(null);
         setShowNotice(false);
         setVerdict("You're up to date.");
         return;
       }
 
-      setRelease(latest);
-      setVerdict(`Update available: ${latest.tag_name || latest.name}`);
+      setRelease(found.release);
+      setVerdict(`Update available: ${found.release.tag_name || found.release.name}`);
       try {
-        if (!updateRef.current && (await canSelfUpdate())) updateRef.current = await check();
+        if (!held && found.update && (await canSelfUpdate())) updateRef.current = found.update;
         const update = updateRef.current;
         if (!update) setStage("manual");
         else if (autoRef.current) await download(update);
         else if (!downloadedRef.current) setStage("available");
       } catch (error) {
-        // Such as a release published without update files: offer the download page.
         console.warn("Unable to update in place.", error);
         updateRef.current = null;
         setStage("manual");

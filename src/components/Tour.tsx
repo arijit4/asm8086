@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TOUR_STEPS, type TourStep } from "../tour";
 import { cn } from "../utils";
 import { Button, Kbd, Logo } from "./ui";
+import { keyLabel } from "../keys";
 
 /** Shows another step, or ends the tour. */
 type Go = (index: number | null) => void;
@@ -181,7 +182,7 @@ export default function Tour({ steps, index, onGo }: { steps: TourStep[]; index:
             {step.keys.map(([action, keys]) => (
               <div key={action} className="flex items-center justify-between">
                 <dt className="text-muted">{action}</dt>
-                <dd><Kbd>{keys}</Kbd></dd>
+                <dd><Kbd>{keyLabel(keys)}</Kbd></dd>
               </div>
             ))}
           </dl>

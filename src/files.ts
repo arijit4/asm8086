@@ -10,6 +10,7 @@
  * aren't UTF-8 are read as DOS code page 437.
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { decodeCp437, encodeCp437 } from "./cp437";
 
 interface Writable {
@@ -175,12 +176,55 @@ export async function readDocument(path: string): Promise<OpenedDoc> {
 
 const SOURCE_NAME = /\.(asm|inc|txt)$/i;
 
+interface DroppedReply {
+  id: number;
+  files: { path: string; name: string; content: string; encoding: DocFile["encoding"] }[];
+  skipped: string[];
+}
+
+/** WebView2's way of passing real files to the app; Windows only. */
+type HostWindow = Window & {
+  chrome?: { webview?: { postMessageWithAdditionalObjects?: (message: unknown, objects: File[]) => void } };
+};
+
+let drops = 0;
+
+/** Has the app read the dropped files, which gives them their paths. */
+async function readByPath(files: File[], post: (message: unknown, objects: File[]) => void) {
+  const id = (drops += 1);
+  let answer: (reply: DroppedReply) => void = () => {};
+  let timer = 0;
+  const answered = new Promise<DroppedReply>((resolve, reject) => {
+    answer = resolve;
+    timer = window.setTimeout(() => reject(new Error("the app didn't answer")), 5000);
+  });
+  const stop = await listen<DroppedReply>("files-dropped", (event) => {
+    if (event.payload.id === id) answer(event.payload);
+  });
+  try {
+    // A string: Tauri's own listener fails on anything else, and ours is then never reached.
+    post(`asm8086Drop:${id}`, files);
+    const reply = await answered;
+    const docs = reply.files.map((f) => toDoc({ name: f.name, path: f.path, encoding: f.encoding }, f.content));
+    return { docs, skipped: reply.skipped };
+  } finally {
+    window.clearTimeout(timer);
+    stop();
+  }
+}
+
 /**
- * The source files among those dropped on the window. A drop gives no path, but
- * where the browser hands out a file handle, saving writes back to the file.
+ * The source files among those dropped on the window. On Windows they come with
+ * their paths. Elsewhere a drop gives none, but where the browser hands out a
+ * file handle, saving writes back to the file.
  * Must be called during the drop event, while `data` is still readable.
  */
 export function readDropped(data: DataTransfer): Promise<{ docs: OpenedDoc[]; skipped: string[] }> {
+  const host = (window as HostWindow).chrome?.webview;
+  if (isTauri() && host?.postMessageWithAdditionalObjects && data.files.length) {
+    return readByPath(Array.from(data.files), host.postMessageWithAdditionalObjects.bind(host));
+  }
+
   type WithHandle = DataTransferItem & { getAsFileSystemHandle?: () => Promise<(FileHandle & { kind: string }) | null> };
   const dropped = Array.from(data.items)
     .filter((item) => item.kind === "file")

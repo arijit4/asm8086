@@ -5,6 +5,7 @@ import type { FolderTree, TreeNode } from "../files";
 import { cn } from "../utils";
 import Splitter from "./Splitter";
 import { Button, IconButton } from "./ui";
+import { keyLabel } from "../keys";
 
 const WIDTH_KEY = "emu8086.tree-width";
 const DEFAULT_WIDTH = 220;
@@ -40,7 +41,7 @@ export function TreeToggle({ shown, onToggle }: { shown: boolean; onToggle: () =
   return (
     <IconButton
       data-tree-toggle
-      label={`${shown ? "Hide" : "Show"} file tree (Ctrl+B)`}
+      label={`${shown ? "Hide" : "Show"} file tree (${keyLabel("Mod+B")})`}
       aria-expanded={shown}
       onClick={() => {
         onToggle();

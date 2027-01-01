@@ -17,6 +17,8 @@ export interface Source {
   /** an `ORG` program without segments, where data and code mix */
   flat: boolean;
   openProc: string | null;
+  /** the segment not yet closed by ENDS */
+  openSegment: string | null;
   inMacro: boolean;
   /** the file writes its instructions in lower case */
   lowercase: boolean;
@@ -59,7 +61,14 @@ const DATA = new RegExp(`^\\s*(${NAME})\\s+(DB|DW|DD)\\b\\s*(.*)$`, "i");
 const CONSTANT = new RegExp(`^\\s*(${NAME})(?:\\s+EQU\\b|\\s*=)\\s*(.*)$`, "i");
 const BLOCK = new RegExp(`^\\s*(${NAME})\\s+(PROC|ENDP|MACRO)\\b\\s*(.*)$`, "i");
 
+const SEGMENT = new RegExp(`^\\s*(${NAME})\\s+SEGMENT\\b`, "i");
+
 const DATA_KIND = { DB: "byte", DW: "word", DD: "dword" } as const;
+
+const LIBRARY_INCLUDE = /^\s*include\s+["'<]?(?:asm|emu)8086\.inc\b/i;
+/** What `INCLUDE 'asm8086.inc'` (or `'emu8086.inc'`) brings: macros, and procedures asked for with `DEFINE_`. */
+const LIBRARY_MACROS = ["PRINT", "PRINTN", "PUTC", "GOTOXY", "CURSOROFF", "CURSORON"];
+const LIBRARY_PROCS = ["PRINT_STRING", "PTHIS", "GET_STRING", "CLEAR_SCREEN", "SCAN_NUM", "PRINT_NUM", "PRINT_NUM_UNS"];
 
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 23)}…` : text);
 
@@ -76,6 +85,8 @@ export function analyse(lines: readonly string[], cursor: number): Source {
   let section: Source["section"] = "top";
   let atCursor: Source["section"] = "top";
   let openProc: string | null = null;
+  let openSegment: string | null = null;
+  let segmentAtCursor: string | null = null;
   let procAtCursor: string | null = null;
   let macro: { from: number; names: Array<{ name: string; line: number; detail: string }> } | null = null;
   let parameters: Array<{ name: string; line: number; detail: string }> = [];
@@ -89,6 +100,7 @@ export function analyse(lines: readonly string[], cursor: number): Source {
     if (index === cursor) {
       atCursor = section;
       procAtCursor = openProc;
+      segmentAtCursor = openSegment;
       inMacro = macro !== null;
     }
     let code = codeOf(lines[index]);
@@ -97,6 +109,7 @@ export function analyse(lines: readonly string[], cursor: number): Source {
       section = "data";
       hasData = true;
     } else if (directive === ".CODE") section = "code";
+    else if (/^\s*(\S+\s+)?ENDS\b/i.test(code)) openSegment = null;
     else if (directive === "ORG" || directive === ".ORG") org = true;
     else if (directive === "ENDM" && macro) {
       if (cursor > macro.from && cursor < index) parameters = macro.names;
@@ -128,7 +141,10 @@ export function analyse(lines: readonly string[], cursor: number): Source {
     }
 
     let match: RegExpMatchArray | null;
-    if ((match = code.match(DATA))) {
+    if ((match = code.match(SEGMENT))) {
+      add(match[1], "constant", index, "segment");
+      openSegment = match[1];
+    } else if ((match = code.match(DATA))) {
       const type = match[2].toUpperCase() as keyof typeof DATA_KIND;
       add(match[1], DATA_KIND[type], index, `${type} ${short(match[3].trim())}`);
     } else if ((match = code.match(CONSTANT))) {
@@ -152,7 +168,19 @@ export function analyse(lines: readonly string[], cursor: number): Source {
   if (cursor >= lines.length) {
     atCursor = section;
     procAtCursor = openProc;
+    segmentAtCursor = openSegment;
   }
+  // After the file's own names, so that those win.
+  if (lines.some((text) => LIBRARY_INCLUDE.test(text))) {
+    for (const name of LIBRARY_MACROS) add(name, "macro", -1, "built-in library");
+    for (const name of LIBRARY_PROCS) {
+      add(`DEFINE_${name}`, "macro", -1, "built-in library");
+      const wanted = new RegExp(`^\\s*DEFINE_${name}\\s*(;|$)`, "i");
+      const at = lines.findIndex((text) => wanted.test(text));
+      if (at >= 0) add(name, "proc", at, "built-in library");
+    }
+  }
+
   // A macro still being written has no ENDM yet.
   if (macro && cursor > macro.from) parameters = macro.names;
   for (const p of parameters) add(p.name, "parameter", p.line, p.detail);
@@ -163,6 +191,7 @@ export function analyse(lines: readonly string[], cursor: number): Source {
     section: flat ? "top" : atCursor,
     flat,
     openProc: procAtCursor,
+    openSegment: segmentAtCursor,
     inMacro,
     lowercase: lower > upper,
   };

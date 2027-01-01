@@ -4,6 +4,7 @@
  * step is current; the window a step belongs to draws it (see components/Tour).
  */
 import type { CpuToolName } from "./utils";
+import { PAUSE_KEYS } from "./keys";
 
 export interface TourStep {
   /** Heading for a run of steps. */
@@ -81,7 +82,7 @@ export const TOUR_STEPS: TourStep[] = [
     practice: true,
     title: "Write your program here",
     text: "This is a small practice program. Suggestions appear as you type, and `Tab` accepts one. Right-click for more, such as tidying up the layout.",
-    keys: [["Format", "Ctrl+Alt+L"], ["Find and replace", "Ctrl+F"]],
+    keys: [["Format", "Mod+Alt+L"], ["Find and replace", "Mod+F"]],
   },
   {
     part: "Write",
@@ -89,7 +90,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "files",
     title: "Files and examples",
     text: "Create, open and save files from `File`. `Examples` has ready-made programs to learn from. You can also drop files onto the window.",
-    keys: [["Open", "Ctrl+O"], ["Save", "Ctrl+S"]],
+    keys: [["Open", "Mod+O"], ["Save", "Mod+S"]],
   },
   {
     part: "Write",
@@ -98,7 +99,7 @@ export const TOUR_STEPS: TourStep[] = [
     desktop: true,
     title: "Work with a whole folder",
     text: "This shows the file tree. Open a folder and its assembly files are listed here, subfolders included.",
-    keys: [["Open folder", "Ctrl+Shift+O"], ["Show or hide", "Ctrl+B"]],
+    keys: [["Open folder", "Mod+Shift+O"], ["Show or hide", "Mod+B"]],
   },
   {
     part: "Write",
@@ -106,7 +107,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "tabs",
     title: "Tabs and split views",
     text: "Each file has its own tab. Drag a tab to any edge of the editor, or use the buttons on the right, to see files side by side.",
-    keys: [["Next tab", "Ctrl+Tab"], ["Split right", "Ctrl+\\"]],
+    keys: [["Next tab", "Ctrl+Tab"], ["Split right", "Mod+\\"]],
   },
   {
     part: "Run",
@@ -114,7 +115,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "run",
     title: "Assemble or run",
     text: "`Assemble` checks the program and gets it ready to step through. `Run` starts it straight away. Mistakes are listed under the editor; click one to go to its line.",
-    keys: [["Assemble", "Ctrl+Shift+Enter"], ["Run", "Ctrl+Enter"]],
+    keys: [["Assemble", "Mod+Shift+Enter"], ["Run", "Mod+Enter"]],
   },
   {
     part: "Run",
@@ -124,7 +125,7 @@ export const TOUR_STEPS: TourStep[] = [
     low: true,
     title: "Go one instruction at a time",
     text: "Try it: press the middle button a few times and watch the values below. The left button steps back, and the right one starts over.",
-    keys: [["Step", "Ctrl+L"], ["Step back", "Ctrl+H"], ["Run or pause", "Ctrl+Space"]],
+    keys: [["Step", "Mod+L"], ["Step back", "Ctrl+H"], ["Run or pause", PAUSE_KEYS]],
   },
   {
     part: "Run",
@@ -133,7 +134,7 @@ export const TOUR_STEPS: TourStep[] = [
     tryIt: true,
     title: "Choose the speed",
     text: "This is how many instructions `Run` gets through each second. Pick a low number to follow along, or `Max` to get to the result.",
-    keys: [["Faster", "Ctrl+Plus"], ["Slower", "Ctrl+Minus"]],
+    keys: [["Faster", "Mod+Plus"], ["Slower", "Mod+Minus"]],
   },
   {
     part: "Look inside",

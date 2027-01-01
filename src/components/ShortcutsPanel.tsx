@@ -1,4 +1,5 @@
 /** Every keyboard shortcut, in a window that can stay open beside the editor. */
+import { keyParts, PAUSE_KEYS } from "../keys";
 import { Kbd } from "./ui";
 
 interface Group {
@@ -10,46 +11,46 @@ const GROUPS: Group[] = [
   {
     title: "Run and debug",
     shortcuts: [
-      ["Run", "Ctrl+Enter"],
-      ["Assemble without running", "Ctrl+Shift+Enter"],
-      ["Step one instruction", "Ctrl+L"],
+      ["Run", "Mod+Enter"],
+      ["Assemble without running", "Mod+Shift+Enter"],
+      ["Step one instruction", "Mod+L"],
       ["Step back", "Ctrl+H"],
-      ["Reset and run", "Ctrl+0"],
-      ["Pause or resume", "Ctrl+Space"],
-      ["Faster", "Ctrl+Plus"],
-      ["Slower", "Ctrl+Minus"],
+      ["Reset and run", "Mod+0"],
+      ["Pause or resume", PAUSE_KEYS],
+      ["Faster", "Mod+Plus"],
+      ["Slower", "Mod+Minus"],
       ["End session", "Shift+F5"],
     ],
   },
   {
     title: "Editor",
     shortcuts: [
-      ["Find and replace", "Ctrl+F"],
-      ["Format source", "Ctrl+Alt+L"],
+      ["Find and replace", "Mod+F"],
+      ["Format source", "Mod+Alt+L"],
       ["Show suggestions", "Ctrl+Space"],
       ["Accept suggestion", "Tab"],
-      ["Vim mode", "Ctrl+Alt+V"],
+      ["Vim mode", "Mod+Alt+V"],
     ],
   },
   {
     title: "Files",
     shortcuts: [
-      ["New file", "Ctrl+N"],
-      ["Open files", "Ctrl+O"],
-      ["Go to file", "Ctrl+P"],
-      ["Reopen closed file", "Ctrl+Shift+T"],
-      ["Open folder", "Ctrl+Shift+O"],
-      ["Save", "Ctrl+S"],
-      ["Save as", "Ctrl+Shift+S"],
+      ["New file", "Mod+N"],
+      ["Open files", "Mod+O"],
+      ["Go to file", "Mod+P"],
+      ["Reopen closed file", "Mod+Shift+T"],
+      ["Open folder", "Mod+Shift+O"],
+      ["Save", "Mod+S"],
+      ["Save as", "Mod+Shift+S"],
     ],
   },
   {
     title: "Tabs and layout",
     shortcuts: [
       ["Next tab", "Ctrl+Tab"],
-      ["Close tab", "Ctrl+W"],
-      ["Split right", "Ctrl+\\"],
-      ["File tree", "Ctrl+B"],
+      ["Close tab", "Mod+W"],
+      ["Split right", "Mod+\\"],
+      ["File tree", "Mod+B"],
     ],
   },
 ];
@@ -57,7 +58,7 @@ const GROUPS: Group[] = [
 /** One key cap per key. */
 const Keys = ({ combo }: { combo: string }) => (
   <dd className="flex shrink-0 gap-1">
-    {combo.split("+").map((key) => (
+    {keyParts(combo).map((key) => (
       <Kbd key={key}>{key}</Kbd>
     ))}
   </dd>

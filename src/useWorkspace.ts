@@ -25,6 +25,8 @@ export interface Doc {
   untitled: string;
   /** file name of the built-in example this started as */
   example?: string;
+  /** the include file an example came with, and the tab it opened in */
+  include?: { name: string; code: string; tab: number };
   /** Only being looked at: the next such file takes over its tab. */
   preview?: boolean;
 }
@@ -46,7 +48,9 @@ interface State {
 export const isDirty = (doc: Doc) => doc.code !== doc.saved;
 
 /** Examples are read-only: once edited, one is just a new, untitled document. */
-export const docName = (doc: Doc) => doc.file?.name ?? (doc.example && !isDirty(doc) ? doc.example : doc.untitled);
+export const docName = (doc: Doc) =>
+  // An example's include file keeps its name when edited: the program asks for it.
+  doc.file?.name ?? (doc.example && (!isDirty(doc) || doc.example.endsWith(".inc")) ? doc.example : doc.untitled);
 
 const exampleName = (title: string) => `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}.asm`;
 
@@ -183,13 +187,25 @@ export function useWorkspace({
   };
 
   const openDropped = async (data: DataTransfer) => {
-    const { docs, skipped } = await readDropped(data);
+    let dropped: Awaited<ReturnType<typeof readDropped>>;
+    try {
+      dropped = await readDropped(data);
+    } catch (error) {
+      console.error("Unable to open the dropped files.", error);
+      notify(`Couldn't open the dropped files. ${String(error)}`, true);
+      return;
+    }
+    const { docs, skipped } = dropped;
     for (const { content, file } of docs) {
-      const existing = ref.current.docs.find(
-        (doc) => doc.file && !doc.file.path && doc.file.name === file.name && doc.saved === content
+      const existing = ref.current.docs.find((doc) =>
+        file.path
+          ? doc.file?.path === file.path
+          : doc.file && !doc.file.path && doc.file.name === file.name && doc.saved === content
       );
-      if (existing) activate(existing.id);
-      else addDoc(content, { file });
+      if (existing) {
+        pin(existing.id);
+        activate(existing.id);
+      } else addDoc(content, { file });
     }
     if (skipped.length) notify(`Only .asm, .inc and .txt files can be opened: ${skipped.join(", ")}`, true);
   };
@@ -208,11 +224,27 @@ export function useWorkspace({
     }
   };
 
-  const openExample = (title: string, content: string) => {
-    const name = exampleName(title);
+  /** Opens an example's tab, or brings forward the one not yet changed. */
+  const showExample = (name: string, content: string) => {
     const existing = ref.current.docs.find((doc) => doc.example === name && !doc.file && !isDirty(doc));
     if (existing) activate(existing.id);
     else addDoc(content, { example: name });
+    return activeId();
+  };
+
+  const openExample = (title: string, content: string, include?: { name: string; code: string }) => {
+    // First, so that the program ends up in front.
+    const tab = include && showExample(include.name, include.code);
+    const id = showExample(exampleName(title), content);
+    if (include && tab !== undefined) {
+      update((s) => ({ ...s, docs: s.docs.map((d) => (d.id === id ? { ...d, include: { ...include, tab } } : d)) }));
+    }
+  };
+
+  /** The include file to supply for a program that came with one, as its tab now reads. */
+  const bundledFor = (id: number) => {
+    const include = find(id)?.include;
+    return include ? { name: include.name, code: find(include.tab)?.code ?? include.code } : null;
   };
 
   const edit = (id: number, code: string) =>
@@ -445,6 +477,7 @@ export function useWorkspace({
     },
     openDropped,
     openExample,
+    bundledFor,
     edit,
     save: (id = activeId()) => write(id, false),
     saveAs: (id = activeId()) => write(id, true),

@@ -1,3 +1,5 @@
+import { isMac } from "./keys";
+
 /** Keys that drive the simulation, from the editor or any simulator window. */
 export type SessionAction = "toggle" | "assemble" | "restart" | "step" | "step-back" | "slower" | "faster" | "end";
 
@@ -9,10 +11,11 @@ function sessionAction(event: KeyboardEvent): SessionAction | null {
   if (event.key === "+" || event.key === "=") return "faster";
   if (event.key === "-" || event.key === "_") return "slower";
   if (event.shiftKey) return event.key === "Enter" ? "assemble" : null;
-  if (event.code === "Space") return "toggle";
+  if (event.code === "Space" || (isMac && event.metaKey && event.key === ".")) return "toggle";
   if (event.key === "0") return "restart";
   const key = event.key.toLowerCase();
-  if (key === "h") return "step-back";
+  // Command+H is left to the Mac, which hides the app with it.
+  if (key === "h") return isMac && !event.ctrlKey ? null : "step-back";
   if (key === "l") return "step";
   return null;
 }

@@ -34,17 +34,13 @@ import { TOUR_PROGRAM, TOUR_SEEN_KEY, TOUR_STEPS, TOUR_TITLE, type TourStep } fr
 import { cn, CPU_TOOLS, EXECUTION_SPEEDS, hex, fmtCount, fmtSpeed, REFERENCE_TOOLS, savedSpeedIdx, SPEED_STORAGE_KEY, TOOL_TITLE, TOOL_WINDOW_SIZE, WINDOW_BACKGROUND, type ToolName } from "./utils";
 import { useUpdateCheck } from "./update";
 import { installSessionKeys, type SessionAction } from "./sessionKeys";
+import { holdsMod } from "./keys";
 
 const THEME_KEY = "emu8086.theme";
 const FONT_SIZE_KEY = "emu8086.editor-font-size.v2";
 type ToolWindow = ToolName;
 type CpuAction = "run" | "pause" | "step" | "step-back" | "reset" | SessionAction;
 type ToolWindowEntry = { name: ToolWindow; window: Window | null; root: HTMLElement; inApp?: boolean };
-function containsConsoleIo(source: string): boolean {
-  const code = source.replace(/;[^\r\n]*/g, "");
-  return /^\s*(?:[\w.$?@]+\s*:\s*)?(?:INT\s+(?:10H?|16H?|21H?|0X(?:10|16|21))\b|(?:IN|OUT)\s+)/im.test(code);
-}
-
 export default function App() {
   const machineRef = useRef<Machine | null>(null);
   if (!machineRef.current) machineRef.current = new Machine();
@@ -440,13 +436,20 @@ export default function App() {
   const loadProgram = (id: number) => {
     programRef.current = id;
     setProgramId(id);
-    machine.setSource(ws.find(id)?.code ?? "");
+    machine.setSource(ws.find(id)?.code ?? "", ws.find(id)?.file?.path ?? null, ws.bundledFor(id));
   };
 
   const onChange = (id: number, code: string) => {
     ws.edit(id, code);
     if (id === programRef.current) machine.setSource(code);
   };
+
+  // Saving under a new name moves where the program's includes are looked for.
+  const programPath = ws.find(programId)?.file?.path ?? null;
+  useEffect(() => {
+    machine.setSource(machine.source, programPath);
+    if (!sessionRef.current && machine.dirty) void machine.assemble();
+  }, [programPath]);
 
   // Outside a run session, status and errors follow whichever file is in front.
   // Closing the file being debugged ends the session.
@@ -474,8 +477,11 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
+      // Tabs cycle with Control on a Mac too, where Command+Tab switches apps.
+      // Its other Control keys move the cursor, so they are left alone.
+      const held = key === "tab" ? event.ctrlKey || event.metaKey : holdsMod(event);
+      if (!held || event.altKey) return;
       const actions = wsRef.current;
       let action: (() => unknown) | null = null;
       if (key === "s") action = () => (event.shiftKey ? actions.saveAs() : actions.save());
@@ -534,12 +540,11 @@ export default function App() {
     try {
       ws.pin(id);
       loadProgram(id);
-      const code = machine.source;
       const status = machine.snapshot().status;
       if ((machine.dirty || status === "halted" || status === "error") && !(await machine.assemble())) return;
       sessionRef.current = true;
       openToolWindow("CPU", keepCpuMinimized);
-      if (containsConsoleIo(code)) {
+      if (machine.snapshot().usesConsole) {
         openToolWindow("Console");
       } else if (isTauri()) {
         const consoleWindow = await WebviewWindow.getByLabel("console-tool");
@@ -810,7 +815,7 @@ export default function App() {
         onSplit={ws.split}
         onOpenTool={openToolWindow}
         examples={EXAMPLE_GROUPS}
-        onPickExample={(example) => ws.openExample(example.title, example.code)}
+        onPickExample={(example) => ws.openExample(example.title, example.code, example.include)}
         onAssemble={() => void onAssemble()}
         onRun={() => void onRun()}
         running={running}

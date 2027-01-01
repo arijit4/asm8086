@@ -10,6 +10,7 @@ import { cn, type ReferenceToolName } from "../utils";
 import About from "./About";
 import ExamplesMenu from "./ExamplesMenu";
 import { Button, IconButton, Logo } from "./ui";
+import { keyLabel } from "../keys";
 
 export type Theme = "dark" | "light" | "system";
 
@@ -141,17 +142,17 @@ export default function Header(p: Props) {
           "file",
           menuButton("file", "File", <FilePlus2 size={14} />),
           <div role="menu">
-            <MenuItem icon={<FilePlus2 size={14} />} label="New" hint={isTauri() ? "Ctrl+N" : undefined} onClick={pick(p.onNew)} />
-            <MenuItem icon={<FolderOpen size={14} />} label="Open…" hint="Ctrl+O" onClick={pick(p.onOpen)} />
-            {isTauri() && <MenuItem icon={<FolderInput size={14} />} label="Open folder…" hint="Ctrl+Shift+O" onClick={pick(p.onOpenFolder)} />}
-            <MenuItem icon={<Search size={14} />} label="Go to file…" hint="Ctrl+P" onClick={pick(p.onQuickOpen)} />
+            <MenuItem icon={<FilePlus2 size={14} />} label="New" hint={isTauri() ? keyLabel("Mod+N") : undefined} onClick={pick(p.onNew)} />
+            <MenuItem icon={<FolderOpen size={14} />} label="Open…" hint={keyLabel("Mod+O")} onClick={pick(p.onOpen)} />
+            {isTauri() && <MenuItem icon={<FolderInput size={14} />} label="Open folder…" hint={keyLabel("Mod+Shift+O")} onClick={pick(p.onOpenFolder)} />}
+            <MenuItem icon={<Search size={14} />} label="Go to file…" hint={keyLabel("Mod+P")} onClick={pick(p.onQuickOpen)} />
             <div className="my-1 border-t border-line" />
-            <MenuItem icon={<Save size={14} />} label="Save" hint="Ctrl+S" onClick={pick(p.onSave)} />
-            <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint="Ctrl+Shift+S" onClick={pick(p.onSaveAs)} />
+            <MenuItem icon={<Save size={14} />} label="Save" hint={keyLabel("Mod+S")} onClick={pick(p.onSave)} />
+            <MenuItem icon={<SaveAll size={14} />} label="Save as…" hint={keyLabel("Mod+Shift+S")} onClick={pick(p.onSaveAs)} />
             <div className="my-1 border-t border-line" />
-            <MenuItem icon={<Columns2 size={14} />} label="Split right" hint="Ctrl+\\" onClick={pick(() => p.onSplit("row"))} />
+            <MenuItem icon={<Columns2 size={14} />} label="Split right" hint={keyLabel("Mod+\\")} onClick={pick(() => p.onSplit("row"))} />
             <MenuItem icon={<Rows2 size={14} />} label="Split down" onClick={pick(() => p.onSplit("column"))} />
-            <MenuItem icon={<X size={14} />} label="Close tab" hint="Ctrl+W" onClick={pick(p.onClose)} />
+            <MenuItem icon={<X size={14} />} label="Close tab" hint={keyLabel("Mod+W")} onClick={pick(p.onClose)} />
           </div>,
           "left-0 w-56"
         )}
@@ -174,11 +175,11 @@ export default function Header(p: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-1">
-          <Button data-tour="run" variant="outline" onClick={p.onAssemble} title="Assemble and open the CPU window (Ctrl+Shift+Enter)">
+          <Button data-tour="run" variant="outline" onClick={p.onAssemble} title={`Assemble and open the CPU window (${keyLabel("Mod+Shift+Enter")})`}>
             <Hammer size={13} />
             <span className="topbar-label">Assemble</span>
           </Button>
-          <Button data-tour="run" variant="primary" onClick={p.onRun} disabled={p.running} title="Run (Ctrl+Enter)">
+          <Button data-tour="run" variant="primary" onClick={p.onRun} disabled={p.running} title={`Run (${keyLabel("Mod+Enter")})`}>
             <Play size={13} fill="currentColor" />
             <span className="topbar-label">{p.running ? "Running" : "Run"}</span>
           </Button>

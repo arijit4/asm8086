@@ -686,7 +686,10 @@ impl CPU {
             }
             "RETF" => {
                 let target = self.pop16() as usize;
-                self.pop16();
+                // `PUSH DS`, `PUSH 0` at the start of a DOS program leads back to DOS.
+                if self.pop16() == EMU.ds_init && target == 0 {
+                    self.halted = true;
+                }
                 self.branch(target);
             }
             "IRET" => {
@@ -1861,6 +1864,7 @@ mod tests {
     fn explicit_register_size_precedes_memory_size() {
         let cpu = CPU::new();
         let instruction = Instruction {
+            library: false,
             op: "MOV".into(),
             rep: None,
             ops: vec![

@@ -70,6 +70,8 @@ export interface Snapshot {
   message: string;
   canStepBack: boolean;
   historyDepth: number;
+  /** the assembled program reads or writes the console */
+  usesConsole: boolean;
   screen: { rows: string[]; sys: boolean[]; row: number; col: number; rev: number };
   traceSession: number;
 }
@@ -120,15 +122,27 @@ const emptySnapshot = (): Snapshot => ({
   message: "ready",
   canStepBack: false,
   historyDepth: 0,
+  usesConsole: false,
   screen: { rows: [""], sys: [false], row: 0, col: 0, rev: 0 },
   traceSession: 0,
 });
+
+/** An include file the editor supplies itself, for a program with nothing saved. */
+export interface Bundled {
+  name: string;
+  code: string;
+}
 
 export class Machine {
   status: Status = "idle";
   screen = emptySnapshot().screen;
   source = "";
   assembledSource = "";
+  /** where the program is saved; unset in windows that never assemble */
+  private path: string | null | undefined;
+  private assembledPath: string | null | undefined;
+  private bundled: Bundled | null = null;
+  private assembledBundled: Bundled | null = null;
   message = "ready";
   private speedValue = 2000;
   private listeners = new Set<() => void>();
@@ -159,11 +173,18 @@ export class Machine {
   }
 
   get dirty(): boolean {
-    return this.source !== this.assembledSource;
+    return (
+      this.source !== this.assembledSource ||
+      this.path !== this.assembledPath ||
+      this.bundled?.code !== this.assembledBundled?.code
+    );
   }
 
-  setSource(source: string) {
+  /** Leave `path` or `bundled` out to keep the current one; `null` path for a program not saved yet. */
+  setSource(source: string, path?: string | null, bundled?: Bundled | null) {
     this.source = source;
+    if (path !== undefined) this.path = path;
+    if (bundled !== undefined) this.bundled = bundled;
     this.current = { ...this.current, dirty: this.dirty };
     this.emit();
   }
@@ -233,10 +254,15 @@ export class Machine {
     const sourceToAssemble = this.source;
     this.runRequested = false;
     this.stopTimer();
+    const path = this.path;
+    const bundled = this.bundled;
+    if (path !== undefined) await this.request("emu_set_program", { path, bundled });
     const snapshot = await this.request<Snapshot>("emu_assemble", { source: sourceToAssemble });
     if (!snapshot) return false;
     // Applied even if the source has changed since: the backend has started over.
     this.assembledSource = sourceToAssemble;
+    this.assembledPath = path;
+    this.assembledBundled = bundled;
     this.apply(snapshot);
     return snapshot.status !== "error" && !this.dirty;
   }

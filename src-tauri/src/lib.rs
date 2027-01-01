@@ -24,6 +24,23 @@ fn emu_assemble(source: String, state: State<'_, EmulatorState>) -> Result<Snaps
     Ok(lock_machine(&state)?.assemble(&source))
 }
 
+/// Where the program being assembled is saved, which is where its includes are.
+#[tauri::command]
+fn emu_set_program(
+    path: Option<String>,
+    bundled: Option<files::Bundled>,
+    granted: State<'_, files::GrantedPaths>,
+    state: State<'_, EmulatorState>,
+) -> Result<(), String> {
+    let disk = path.and_then(|path| files::include_loader(path, &granted));
+    let loader = match bundled {
+        Some(bundled) => Some(files::with_bundled(disk, bundled)),
+        None => disk,
+    };
+    lock_machine(&state)?.set_includes(loader);
+    Ok(())
+}
+
 #[tauri::command]
 fn emu_snapshot(state: State<'_, EmulatorState>) -> Result<Snapshot, String> {
     Ok(lock_machine(&state)?.snapshot())
@@ -128,6 +145,7 @@ pub fn run() {
         .manage(files::GrantedPaths::default())
         .invoke_handler(tauri::generate_handler![
             emu_assemble,
+            emu_set_program,
             emu_snapshot,
             emu_trace_since,
             emu_run,

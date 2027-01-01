@@ -4,6 +4,7 @@ import type { Snapshot } from "../emulator/machine";
 import { showContextMenu } from "../contextMenu";
 import { cn, CPU_TOOLS, fmtCount, hex, groupBin, type CpuToolName } from "../utils";
 import ValueDialog, { type ValueBits } from "./ValueDialog";
+import { keyLabel, PAUSE_KEYS } from "../keys";
 
 /* Highlight a value only when it changed in the latest machine snapshot. */
 function useChanged(v: number, changeKey: number): boolean {
@@ -395,7 +396,7 @@ export default function CpuPanel({
           type="button"
           onClick={running ? onPause : onRun}
           disabled={running ? !onPause : !onRun || waiting}
-          title={running ? "Pause (Ctrl+Space)" : "Run (Ctrl+Space)"}
+          title={`${running ? "Pause" : "Run"} (${keyLabel(PAUSE_KEYS)})`}
           className={cn(
             "flex h-8 w-24 items-center justify-center gap-1.5 rounded-md border text-xs font-semibold disabled:opacity-40",
             running ? "border-warn/40 text-warn enabled:hover:bg-warn/15" : "border-accent/40 bg-accent/10 text-accent enabled:hover:bg-accent/20"
@@ -405,10 +406,10 @@ export default function CpuPanel({
           {running ? "Pause" : snap.status === "paused" ? "Resume" : "Run"}
         </button>
         <div data-tour="step-controls" className="flex divide-x divide-line overflow-hidden rounded-md border border-line">
-          <button type="button" onClick={onStepBack} disabled={!onStepBack || running || waiting || !snap.canStepBack} title="Step back (Ctrl+H)" aria-label="Step back" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
+          <button type="button" onClick={onStepBack} disabled={!onStepBack || running || waiting || !snap.canStepBack} title={`Step back (${keyLabel("Ctrl+H")})`} aria-label="Step back" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
             <StepBack size={13} />
           </button>
-          <button type="button" onClick={onStep} disabled={!onStep || running || waiting} title="Step (Ctrl+L)" aria-label="Step" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
+          <button type="button" onClick={onStep} disabled={!onStep || running || waiting} title={`Step (${keyLabel("Mod+L")})`} aria-label="Step" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
             <StepForward size={13} />
           </button>
           <button type="button" onClick={onReset} disabled={!onReset} title="Reset" aria-label="Reset" className="grid h-8 w-8 place-items-center text-muted enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-35">
@@ -431,7 +432,7 @@ export default function CpuPanel({
       </header>
 
       <div data-tour="speed" className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-muted">
-        <span className="text-[11px]" title="Instructions run each second (Ctrl+Minus slower, Ctrl+Plus faster)">
+        <span className="text-[11px]" title={`Instructions run each second (${keyLabel("Mod+Minus")} slower, ${keyLabel("Mod+Plus")} faster)`}>
           Speed<span className="text-faint">/s</span>
         </span>
         <div data-speed role="group" aria-label="Execution speed, instructions per second" className="flex min-w-0 flex-1 rounded-md border border-line p-px">

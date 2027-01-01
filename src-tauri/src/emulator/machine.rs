@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use super::charset;
 use super::{
-    assembler::{AsmError, Program, assemble},
+    assembler::{AsmError, Program, assemble_with},
+    macros::Loader,
     cpu::{BusAccess, CPU, CpuError, InputKind, IoBridge, NeedInput},
 };
 
@@ -90,6 +91,8 @@ pub struct Snapshot {
     pub message: String,
     pub can_step_back: bool,
     pub history_depth: usize,
+    /// the assembled program reads or writes the console
+    pub uses_console: bool,
     pub screen: ScreenSnapshot,
     pub trace_session: u64,
 }
@@ -299,6 +302,8 @@ pub struct Machine {
     errors: Vec<AsmError>,
     source: String,
     assembled_source: String,
+    /// reads the files the program includes
+    includes: Option<Box<Loader>>,
     speed: u32,
     message: String,
     history: Vec<HistoryEntry>,
@@ -329,6 +334,7 @@ impl Machine {
             errors: Vec::new(),
             source: String::new(),
             assembled_source: String::new(),
+            includes: None,
             speed: 2000,
             message: "ready".to_owned(),
             history: Vec::new(),
@@ -352,6 +358,10 @@ impl Machine {
         }
     }
 
+    pub fn set_includes(&mut self, includes: Option<Box<Loader>>) {
+        self.includes = includes;
+    }
+
     pub fn assemble(&mut self, source: &str) -> Snapshot {
         self.trace_session = self.trace_session.wrapping_add(1);
         self.trace_revision = 0;
@@ -366,7 +376,7 @@ impl Machine {
         self.history.clear();
         self.screen.reset();
 
-        let program = assemble(source);
+        let program = assemble_with(source, self.includes.as_deref());
         self.errors = program.errors.clone();
         self.assembled_source = self.source.clone();
         if !program.ok {
@@ -453,6 +463,12 @@ impl Machine {
         }
         self.cpu.writes.clear();
         self.exec_one(false);
+        // A library helper is one step: carry on until back in the program, or
+        // until it stops to wait for the keyboard.
+        let deadline = Instant::now() + Duration::from_millis(200);
+        while self.status == Status::Paused && self.in_library() && Instant::now() < deadline {
+            self.exec_one(false);
+        }
         self.snapshot()
     }
 
@@ -460,11 +476,29 @@ impl Machine {
         if self.status == Status::Running {
             self.status = Status::Paused;
         }
-        let Some(entry) = self.history.pop() else {
+        if self.history.is_empty() {
             self.message = "nothing to step back to".to_owned();
             return self.snapshot();
-        };
+        }
         self.cpu.writes.clear();
+        // Back over a whole library helper, as `step` went over it.
+        while self.undo_one() && self.in_library() {}
+        self.snapshot()
+    }
+
+    /// Whether the next instruction belongs to a library helper.
+    fn in_library(&self) -> bool {
+        self.program
+            .as_ref()
+            .and_then(|program| program.instructions.get(self.cpu.ip))
+            .is_some_and(|instruction| instruction.library)
+    }
+
+    /// Takes back the last instruction; `false` if there is none.
+    fn undo_one(&mut self) -> bool {
+        let Some(entry) = self.history.pop() else {
+            return false;
+        };
         for pair in entry.undo.chunks_exact(2).rev() {
             self.cpu.mem[pair[0] & 0xfffff] = pair[1] as u8;
             if self.cpu.writes.len() < 4096 {
@@ -493,7 +527,7 @@ impl Machine {
             .retain(|trace_entry| trace_entry.cycle <= self.cpu.cycles);
         self.trace_revision = self.trace_revision.wrapping_add(1);
         self.message = format!("stepped back — {} instructions executed", self.cpu.cycles);
-        self.snapshot()
+        true
     }
 
     pub fn tick(&mut self, quota: usize) -> Snapshot {
@@ -502,7 +536,12 @@ impl Machine {
         }
         self.cpu.writes.clear();
         let deadline = Instant::now() + Duration::from_millis(11);
-        for _ in 0..quota.min(100_000) {
+        // Library helpers are free: they run at full speed whatever is chosen.
+        let mut left = quota.min(100_000);
+        while left > 0 || self.in_library() {
+            if !self.in_library() {
+                left -= 1;
+            }
             self.exec_one(true);
             if self.status != Status::Running || Instant::now() >= deadline {
                 break;
@@ -653,6 +692,7 @@ impl Machine {
             message: self.message.clone(),
             can_step_back: !self.history.is_empty(),
             history_depth: self.history.len(),
+            uses_console: self.program.as_ref().is_some_and(Program::uses_console),
             screen: self.screen.snapshot(),
             trace_session: self.trace_session,
         }

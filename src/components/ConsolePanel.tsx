@@ -102,7 +102,8 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
   }, [snap.status, snap.waiting, snap.screenRev]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (machine.status !== "waiting") return;
+    // A running program keeps what is typed ahead of its next read.
+    if (machine.status !== "waiting" && machine.status !== "running") return;
     const code = e.key === "Enter" ? 13 : e.key === "Backspace" ? 8 : null;
     if (code !== null) {
       e.preventDefault();
@@ -112,7 +113,7 @@ export default function ConsolePanel({ machine, snap }: { machine: Machine; snap
 
   // Printable characters come from `keypress`, which also delivers AltGr and Alt+numpad input.
   const onKeyPress = (e: React.KeyboardEvent) => {
-    if (machine.status !== "waiting" || e.charCode < 32) return;
+    if ((machine.status !== "waiting" && machine.status !== "running") || e.charCode < 32) return;
     const code = cp437Byte(String.fromCharCode(e.charCode));
     if (code !== null) {
       e.preventDefault();

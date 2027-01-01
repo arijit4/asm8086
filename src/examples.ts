@@ -3,6 +3,8 @@ export interface Example {
   title: string;
   tag: string;
   code: string;
+  /** a file the program includes, opened beside it */
+  include?: { name: string; code: string };
 }
 
 /** A submenu of the Examples menu. */
@@ -19,7 +21,7 @@ export const EXAMPLE_GROUPS: ExampleGroup[] = [
         id: "ex0",
         title: "Hello!",
         tag: "Get started with asm8086",
-        code: `; Click "Run" (or Ctrl+Enter) to execute the program.
+        code: `; Click "Run" (or Ctrl+Enter, Cmd+Enter on a Mac) to execute the program.
 ; Try a faster speed in the CPU window to see it fly.
 
 .model small
@@ -704,7 +706,7 @@ end main
         id: "ex14",
         title: "Endless loop",
         tag: "Practise Pause and Reset",
-        code: `; Counts forever. Press Pause (Ctrl+Space) to look
+        code: `; Counts forever. Press Pause (Ctrl+Space, Cmd+. on a Mac) to look
 ; around, or Reset to start over.
 
 .model small
@@ -1531,6 +1533,312 @@ int 21h
 ret
 
 message db 'Hello from a .com program!$'
+`,
+      },
+    ],
+  },
+  {
+    title: "Include files",
+    examples: [
+      {
+        id: "ex31",
+        title: "Print with the library",
+        tag: "PRINT, PUTC and GOTOXY",
+        code: `; The built-in library prints without DS:DX or $ signs.
+; asm8086.inc and emu8086.inc are the same library.
+
+include 'asm8086.inc'
+
+org 100h
+
+PRINTN 'PRINTN ends the line.'
+PRINT 'PRINT does not, '
+PRINT 'so this follows. '
+PUTC '!' ; one character
+
+GOTOXY 10, 4 ; column 10, row 4
+PRINT 'Placed with GOTOXY'
+
+ret
+`,
+      },
+      {
+        id: "ex32",
+        title: "Read and print numbers",
+        tag: "SCAN_NUM and PRINT_NUM",
+        code: `; SCAN_NUM reads a number into CX and PRINT_NUM prints
+; AX. Each helper needs its DEFINE_ line before END.
+
+include 'asm8086.inc'
+
+org 100h
+
+PRINT 'First number: '
+CALL SCAN_NUM
+MOV BX, CX
+PRINTN ''
+
+PRINT 'Second number: '
+CALL SCAN_NUM
+PRINTN ''
+
+PRINT 'Sum: '
+MOV AX, BX
+ADD AX, CX
+CALL PRINT_NUM ; may be negative
+
+ret
+
+DEFINE_SCAN_NUM
+DEFINE_PRINT_NUM
+DEFINE_PRINT_NUM_UNS ; PRINT_NUM uses this one
+END
+`,
+      },
+      {
+        id: "ex33",
+        title: "Strings with the library",
+        tag: "GET_STRING and PRINT_STRING",
+        code: `; Strings here end with 0. PRINT_STRING prints from
+; DS:SI and GET_STRING reads into DS:DI.
+
+include 'asm8086.inc'
+
+.model small
+.stack 100h
+
+.data
+    name db 20 dup(?)
+
+.code
+main proc
+    mov ax, @data
+    mov ds, ax
+
+    CALL CLEAR_SCREEN
+    CALL PTHIS ; prints the DB below it
+    db 'What is your name? ', 0
+
+    lea di, name
+    mov dx, 20 ; room in the buffer
+    CALL GET_STRING
+
+    PRINTN ''
+    PRINT 'Hello, '
+    lea si, name
+    CALL PRINT_STRING
+
+    mov ah, 4ch
+    int 21h
+main endp
+
+    DEFINE_CLEAR_SCREEN
+    DEFINE_PTHIS
+    DEFINE_GET_STRING
+    DEFINE_PRINT_STRING
+end main
+`,
+      },
+      {
+        id: "ex34",
+        title: "Your own include file",
+        tag: "Share macros from a .inc",
+        code: `; Uses the macros in greetings.inc, opened beside this.
+; It runs as it is. To keep them, save both files in
+; the same folder, the first one as greetings.inc.
+
+include 'greetings.inc'
+
+org 100h
+
+GREET 'Ada'
+GREET 'Alan'
+LINE '=', 16
+
+ret
+`,
+        include: {
+          name: "greetings.inc",
+          code: `; Macros to share between programs. No END here.
+
+include 'asm8086.inc'
+
+GREET MACRO who
+    PRINT 'Hello, '
+    PRINTN who
+ENDM
+
+LINE MACRO letter, times
+    LOCAL again
+    MOV CX, times
+again:
+    PUTC letter
+    LOOP again
+ENDM
+`,
+        },
+      },
+    ],
+  },
+  {
+    title: "Segments",
+    examples: [
+      {
+        id: "ex35",
+        title: "Three segments",
+        tag: "SEGMENT, ENDS and ASSUME",
+        code: `; The full segment syntax: you name each segment and
+; close it with ENDS. END start says where to begin.
+
+data segment
+    msg db 'Hello from three segments!$'
+data ends
+
+stack segment
+    dw 128 dup(0)
+stack ends
+
+code segment
+    assume cs:code, ds:data, ss:stack
+
+start:
+    mov ax, data ; a segment's name is its address
+    mov ds, ax
+
+    lea dx, msg
+    mov ah, 9
+    int 21h
+
+    mov ah, 4ch
+    int 21h
+code ends
+
+end start
+`,
+      },
+      {
+        id: "ex36",
+        title: "Far main procedure",
+        tag: "PUSH DS, then RET to DOS",
+        code: `; The textbook layout. MAIN is a far procedure, and
+; DS and 0 pushed first let its RET lead back to DOS.
+
+stseg segment stack
+    db 64 dup(?)
+stseg ends
+
+dtseg segment
+    num1 db 25
+    num2 db 17
+    msg  db 'Sum = $'
+dtseg ends
+
+cdseg segment
+    assume cs:cdseg, ds:dtseg, ss:stseg
+
+    main proc far
+        push ds
+        mov ax, 0
+        push ax
+
+        mov ax, dtseg
+        mov ds, ax
+
+        mov dx, offset msg
+        mov ah, 9
+        int 21h
+
+        mov al, num1
+        add al, num2
+        call show ; prints AL as two digits
+        ret
+    main endp
+
+    show proc near
+        aam ; AH = tens, AL = ones
+        add ax, 3030h
+        mov bx, ax
+        mov ah, 2
+        mov dl, bh
+        int 21h
+        mov dl, bl
+        int 21h
+        ret
+    show endp
+cdseg ends
+
+end main
+`,
+      },
+      {
+        id: "ex37",
+        title: "Extra segment copy",
+        tag: "ASSUME ES and REP MOVSB",
+        code: `; Copies a string from DS into the extra segment.
+; MOVSB reads at DS:SI and writes at ES:DI.
+
+data segment
+    source db 'Copied into the extra segment!'
+    count equ $ - source
+data ends
+
+extra segment
+    target db count dup(?), '$'
+extra ends
+
+code segment
+    assume cs:code, ds:data, es:extra
+
+start:
+    mov ax, data
+    mov ds, ax
+    mov ax, extra
+    mov es, ax
+
+    lea si, source
+    lea di, target
+    mov cx, count
+    cld
+    rep movsb
+
+    push es ; print from the copy
+    pop ds
+    assume ds:extra
+    lea dx, target
+    mov ah, 9
+    int 21h
+
+    mov ah, 4ch
+    int 21h
+code ends
+
+end start
+`,
+      },
+      {
+        id: "ex38",
+        title: "COM in full syntax",
+        tag: "One segment and ORG 100h",
+        code: `; A .com program in full syntax: one segment holds
+; the code and the variables, and starts at 100h.
+
+code segment
+    assume cs:code, ds:code
+    org 100h
+
+start:
+    jmp begin ; step over the data
+
+    msg db 'One segment, full syntax!$'
+
+begin:
+    mov dx, offset msg
+    mov ah, 9
+    int 21h
+    ret
+code ends
+
+end start
 `,
       },
     ],

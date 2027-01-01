@@ -3,6 +3,7 @@ import type { AluOp, AluValue, Snapshot } from "../emulator/machine";
 import { cn, groupBin, hex } from "../utils";
 import Diagram from "./alu/Diagram";
 import { explain } from "./alu/explain";
+import { keyLabel } from "../keys";
 
 const FLAGS = [
   { name: "CF", bit: 0 },
@@ -121,7 +122,7 @@ function Placeholder({ snap }: { snap: Snapshot }) {
           <div className="alu-details">
             <h2 className="mt-3 text-sm font-semibold text-fg">No arithmetic or logic instruction yet</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Run or step (Ctrl+L) a program. When an instruction uses the ALU, its path lights up on the diagram.
+              Run or step ({keyLabel("Mod+L")}) a program. When an instruction uses the ALU, its path lights up on the diagram.
             </p>
             <ul className="mt-2 flex flex-wrap gap-1 font-mono text-[11px] text-muted" aria-label="Examples">
               {EXAMPLES.map((example) => (

@@ -130,12 +130,16 @@ function statementStart(word: string, source: Source, prefixed: boolean): Sugges
   const closing = source.openProc
     ? [{ label: `${source.openProc} ENDP`, type: "keyword" as const, detail: "end of procedure" }]
     : [];
+  if (source.openSegment) {
+    closing.push({ label: `${source.openSegment} ENDS`, type: "keyword" as const, detail: "end of segment" });
+  }
   closing.forEach((suggestion) => own.add(suggestion));
   return [
     ...instructions,
     ...named(source.symbols.filter((s) => s.kind === "macro")),
     ...(source.inMacro ? [keyword("ENDM", "end of macro"), keyword("LOCAL", "labels private to the macro")] : []),
     keyword("END", "end of program"),
+    ...(source.openSegment ? [keyword("ASSUME", "which segment each register holds")] : []),
     ...closing,
   ];
 }
@@ -274,7 +278,8 @@ function directive(first: string, rest: string, source: Source): Suggestion[] {
   if (!rest) {
     const data = [keyword("DB", "byte"), keyword("DW", "word"), keyword("DD", "double word"), keyword("EQU", "constant")];
     const closing = source.openProc?.toUpperCase() === first ? [keyword("ENDP", "end of procedure")] : [];
-    const blocks = [keyword("PROC", "procedure"), keyword("MACRO", "macro")];
+    const blocks = [keyword("PROC", "procedure"), keyword("MACRO", "macro"), keyword("SEGMENT", "segment")];
+    if (source.openSegment?.toUpperCase() === first) closing.push(keyword("ENDS", "end of segment"));
     if (source.section === "data") return data;
     if (source.flat) return [...closing, ...data, ...blocks];
     return [...closing, ...blocks, ...data];

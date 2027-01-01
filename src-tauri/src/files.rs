@@ -6,13 +6,14 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::emulator::charset;
+use crate::emulator::macros::Loader;
 
 /// UTF-8, or the code page DOS-era sources were written in.
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -31,8 +32,8 @@ fn decode(bytes: Vec<u8>) -> (String, Encoding) {
     }
 }
 
-#[derive(Default)]
-pub struct GrantedPaths(Mutex<HashSet<PathBuf>>);
+#[derive(Clone, Default)]
+pub struct GrantedPaths(Arc<Mutex<HashSet<PathBuf>>>);
 
 impl GrantedPaths {
     fn grant(&self, path: &Path) -> Result<(), String> {
@@ -43,7 +44,14 @@ impl GrantedPaths {
         Ok(())
     }
 
-    fn contains(&self, path: &Path) -> Result<bool, String> {
+    /// Whether `file`, already canonical, is one the user gave access to.
+    fn holds(&self, file: &Path) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|paths| paths.iter().any(|path| fs::canonicalize(path).is_ok_and(|other| other == file)))
+    }
+
+    pub(crate) fn contains(&self, path: &Path) -> Result<bool, String> {
         Ok(self
             .0
             .lock()
@@ -59,7 +67,7 @@ pub struct SavedFile {
     encoding: Encoding,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct OpenedFile {
     path: String,
     name: String,
@@ -201,14 +209,104 @@ fn recent_paths(list: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn recent_list(app: &AppHandle) -> Option<PathBuf> {
+fn recent_list<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|folder| folder.join("recent-files.json"))
 }
 
-fn note(app: &AppHandle, path: &str) {
+fn note<R: tauri::Runtime>(app: &AppHandle<R>, path: &str) {
     if let Some(list) = recent_list(app) {
         remember(&list, path);
     }
+}
+
+/// Reads what `program` includes as `name`, written in the file `from`. Only
+/// source files in the program's own folder, or ones the user has opened, so
+/// that a downloaded program can't read anything else.
+fn included(
+    program: &Path,
+    granted: &GrantedPaths,
+    name: &str,
+    from: Option<&str>,
+) -> Result<(String, String), String> {
+    let beside = from.map(Path::new).unwrap_or(program).parent().unwrap_or(Path::new("."));
+    let path = beside.join(name.replace('\\', "/"));
+    if !has_extension(&path, &["inc", "asm"]) {
+        return Err(format!("can't include '{name}': only .inc and .asm files can be included"));
+    }
+    let file = fs::canonicalize(&path)
+        .map_err(|_| format!("can't include '{name}': no such file beside this program"))?;
+    let folder = program.parent().and_then(|folder| fs::canonicalize(folder).ok());
+    if !folder.is_some_and(|folder| file.starts_with(folder)) && !granted.holds(&file) {
+        return Err(format!(
+            "can't include '{name}': it is outside this program's folder (open the folder that holds it)"
+        ));
+    }
+    let bytes = fs::read(&file).map_err(|error| format!("can't include '{name}': {error}"))?;
+    Ok((file.to_string_lossy().into_owned(), decode(bytes).0))
+}
+
+/// The include reader for the program saved at `path`.
+pub fn include_loader(path: String, granted: &GrantedPaths) -> Option<Box<Loader>> {
+    let program = PathBuf::from(path);
+    if !granted.contains(&program).unwrap_or(false) {
+        return None;
+    }
+    let granted = granted.clone();
+    Some(Box::new(move |name: &str, from: Option<&str>| included(&program, &granted, name, from)))
+}
+
+/// Larger than any source file; keeps a stray drop from freezing the app.
+const DROPPED_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, Serialize)]
+struct Dropped {
+    /// which drop this answers
+    id: u64,
+    files: Vec<OpenedFile>,
+    skipped: Vec<String>,
+}
+
+/// Reads the source files among those dropped at `paths` and tells the window.
+#[cfg(windows)]
+pub fn open_dropped<R: tauri::Runtime>(webview: &tauri::Webview<R>, id: u64, paths: Vec<PathBuf>) {
+    let granted = webview.state::<GrantedPaths>();
+    let mut dropped = Dropped { id, files: Vec::new(), skipped: Vec::new() };
+    for path in paths {
+        let source = has_extension(&path, &["asm", "inc", "txt"])
+            && fs::metadata(&path).is_ok_and(|found| found.is_file() && found.len() <= DROPPED_BYTES);
+        match source.then(|| read(&path, &granted)) {
+            Some(Ok(file)) => {
+                note(webview.app_handle(), &file.path);
+                dropped.files.push(file);
+            }
+            _ => dropped.skipped.push(file_name(&path)),
+        }
+    }
+    if let Err(error) = webview.emit_to(webview.label(), "files-dropped", dropped) {
+        log::error!("Unable to hand over the dropped files: {error}");
+    }
+}
+
+/// An example's own include file, handed over by the editor so that the example
+/// runs before anything is saved. A file on disk comes first.
+pub fn with_bundled(disk: Option<Box<Loader>>, bundled: Bundled) -> Box<Loader> {
+    Box::new(move |name, from| {
+        let found = disk.as_ref().map(|load| load(name, from));
+        match found {
+            Some(Ok(file)) => Ok(file),
+            _ if name.eq_ignore_ascii_case(&bundled.name) => {
+                Ok((bundled.name.clone(), bundled.code.clone()))
+            }
+            Some(refused) => refused,
+            None => Err("save this program first, so the file can be found beside it".into()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+pub struct Bundled {
+    name: String,
+    code: String,
 }
 
 // These commands are `async` so the blocking dialogs stay off the main thread.
@@ -334,6 +432,40 @@ pub async fn file_save_as(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_includes_its_own_files_and_nothing_else() {
+        let root = std::env::temp_dir().join(format!("asm8086-include-{}", std::process::id()));
+        let project = root.join("project");
+        fs::create_dir_all(project.join("lib")).unwrap();
+        fs::write(project.join("lib/show.inc"), "include 'more.inc'\nSHOW MACRO c\n PUTC c\nENDM\nEND\n").unwrap();
+        fs::write(project.join("lib/more.inc"), "include 'asm8086.inc'\nLETTER EQU 'A'\n").unwrap();
+        fs::write(project.join("bad.inc"), "\n MOV AX, nowhere+\n").unwrap();
+        fs::write(root.join("secret.inc"), "x EQU 1\n").unwrap();
+        let main = project.join("main.asm");
+        fs::write(&main, "").unwrap();
+        let granted = GrantedPaths::default();
+        let path = main.to_string_lossy().into_owned();
+        assert!(include_loader(path.clone(), &granted).is_none());
+        granted.grant(&main).unwrap();
+        let loader = include_loader(path, &granted).unwrap();
+
+        let build = |source: &str| crate::emulator::assembler::assemble_with(source, Some(&*loader));
+        let good = build("include 'lib\\show.inc'\nORG 100h\nSHOW LETTER\nRET");
+        assert!(good.ok, "{:?}", good.errors);
+        // What an include says is wrong is reported where it was included.
+        let bad = build("ORG 100h\ninclude 'bad.inc'\nRET");
+        assert_eq!(bad.errors[0].line, 2);
+        assert!(bad.errors[0].message.starts_with("bad.inc line 2: "), "{:?}", bad.errors);
+        for (name, why) in [("../secret.inc", "outside"), ("none.inc", "no such file"), ("main.txt", "only .inc")] {
+            let refused = build(&format!("ORG 100h\ninclude '{name}'\nRET"));
+            assert!(refused.errors[0].message.contains(why), "{:?}", refused.errors);
+        }
+        // Opening the file by hand allows it.
+        granted.grant(&root.join("secret.inc")).unwrap();
+        assert!(build("ORG 100h\ninclude '../secret.inc'\nRET").ok);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn recent_files_are_newest_first_without_repeats() {

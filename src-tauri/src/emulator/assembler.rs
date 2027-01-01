@@ -4,6 +4,7 @@
 use super::charset;
 use super::encoder::encode;
 use super::macros;
+use super::segments::{self, Part};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -118,6 +119,8 @@ pub struct Instruction {
     /// Its machine code, `size` bytes long.
     pub bytes: Vec<u8>,
     pub raw: String,
+    /// Part of a built-in library helper.
+    pub library: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -144,6 +147,16 @@ pub struct Program {
 }
 
 impl Program {
+    /// Whether it talks to the screen or keyboard, counting what macros and
+    /// include files bring in.
+    pub fn uses_console(&self) -> bool {
+        self.instructions.iter().any(|ins| match ins.op.as_str() {
+            "IN" | "OUT" => true,
+            "INT" => matches!(ins.ops.first(), Some(Operand::Imm { value: 0x10 | 0x16 | 0x21 })),
+            _ => false,
+        })
+    }
+
     /// Bytes of variables, not counting the space a flat program leaves before them.
     pub fn data_bytes(&self) -> usize {
         let before = if self.flat { CODE_BASE as usize + self.code_bytes } else { 0 };
@@ -838,10 +851,11 @@ fn is_definition(text: &str) -> bool {
 }
 
 /// Lines for a flat program: every definition first, so code can name variables
-/// written after it. `None` if the source isn't one (no `ORG`, or it has `.DATA`).
-fn flatten(lines: &[macros::SourceLine]) -> Option<(Vec<macros::SourceLine>, usize)> {
+/// written after it. `None` if the source isn't one: it needs `ORG` and no
+/// `.DATA`, unless `one_segment` already says so.
+fn flatten(lines: &[macros::SourceLine], one_segment: bool) -> Option<(Vec<macros::SourceLine>, usize)> {
     let has_data = lines.iter().any(|l| first_words(&l.text).0.eq_ignore_ascii_case(".DATA"));
-    if has_data || !lines.iter().any(|l| is_org(&l.text)) {
+    if !one_segment && (has_data || !lines.iter().any(|l| is_org(&l.text))) {
         return None;
     }
     let (mut data, mut code) = (Vec::new(), Vec::new());
@@ -853,14 +867,14 @@ fn flatten(lines: &[macros::SourceLine]) -> Option<(Vec<macros::SourceLine>, usi
         if is_org(&l.text) || first.starts_with('.') {
             continue;
         }
-        let copy = macros::SourceLine { line: l.line, text: l.text.clone() };
+        let copy = macros::SourceLine { line: l.line, text: l.text.clone(), library: l.library };
         if is_definition(&l.text) {
             // `msg: db 1` names a variable, the same as `msg db 1`.
             let text = match copy.text.split_once(':') {
                 Some((label, rest)) if identifier(label.trim()) => format!("{} {}", label.trim(), rest.trim()),
                 _ => copy.text,
             };
-            data.push(macros::SourceLine { line: l.line, text });
+            data.push(macros::SourceLine { line: l.line, text, library: l.library });
         } else {
             code.push(copy);
         }
@@ -905,17 +919,22 @@ fn lay_out(instructions: &mut [Instruction]) -> usize {
 }
 
 pub fn assemble(source: &str) -> Program {
+    assemble_with(source, None)
+}
+
+/// `loader` reads the files the program includes.
+pub fn assemble_with(source: &str, loader: Option<&macros::Loader>) -> Program {
     // Variables of a flat program sit after its code, whose size isn't known
     // until it has been assembled once.
-    let program = assemble_at(source, CODE_BASE as usize);
+    let program = assemble_at(source, CODE_BASE as usize, loader);
     if program.flat && program.ok {
-        assemble_at(source, CODE_BASE as usize + program.code_bytes)
+        assemble_at(source, CODE_BASE as usize + program.code_bytes, loader)
     } else {
         program
     }
 }
 
-fn assemble_at(source: &str, flat_data: usize) -> Program {
+fn assemble_at(source: &str, flat_data: usize, loader: Option<&macros::Loader>) -> Program {
     let mut errors = Vec::new();
     let mut instructions: Vec<Instruction> = Vec::new();
     let mut data = Vec::new();
@@ -925,9 +944,65 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
     let mut stack_size = 0x100usize;
     let mut section = "none";
     let mut ended = false;
-    let mut lines = macros::expand(source, &mut errors);
+    let (mut lines, origins) = macros::expand(source, loader, &mut errors);
     let mut definitions = 0;
-    let flat = match flatten(&lines) {
+    // `END label` says where the program starts.
+    let start = lines.iter().find_map(|l| {
+        let (first, second) = first_words(&l.text);
+        (first.eq_ignore_ascii_case("END") && !second.is_empty())
+            .then(|| (l.line, second.to_ascii_lowercase()))
+    });
+    let segments = segments::split(&lines, &mut errors);
+    let full = segments.is_some();
+    let mut parts = Vec::new();
+    // The data segments already assembled, and where each one begins.
+    let mut image: Vec<u8> = Vec::new();
+    let mut bases: Vec<usize> = Vec::new();
+    let mut data_names = Vec::new();
+    // The data segment of each variable, and of each segment register.
+    let mut homes: HashMap<String, usize> = HashMap::new();
+    let mut assumed: [Option<String>; 4] = Default::default();
+    let mut one_segment = false;
+    if let Some(found) = segments {
+        for name in &found.code {
+            consts.insert(name.clone(), i64::from(CS_INIT));
+        }
+        for name in &found.stack {
+            consts.insert(name.clone(), i64::from(SS_INIT));
+        }
+        let mut reserved = Vec::new();
+        for line in &found.reserved {
+            let (first, second) = first_words(&line.text);
+            let is = |word: &str| ["DB", "DW", "DD"].iter().any(|kind| word.eq_ignore_ascii_case(kind));
+            let (kind, named) = if is(first) { (first, false) } else { (second, true) };
+            if !is(kind) {
+                continue;
+            }
+            let mut rest = line.text.trim_start();
+            for _ in 0..=usize::from(named) {
+                rest = rest.split_once(char::is_whitespace).map_or("", |split| split.1).trim_start();
+            }
+            let ctx = ExprCtx { consts: consts.clone(), ..Default::default() };
+            if let Err(error) = parse_data_values(rest, &kind.to_ascii_uppercase(), &ctx, &mut reserved, line.line) {
+                let prefix = format!("line {}: ", line.line);
+                errors.push(AsmError {
+                    line: line.line,
+                    message: error.strip_prefix(&prefix).unwrap_or(&error).to_string(),
+                });
+            }
+        }
+        if !reserved.is_empty() {
+            stack_size = reserved.len().min(0xff00) & !1;
+        }
+        one_segment = found.flat;
+        if one_segment {
+            lines = found.lines.into_iter().map(|(_, line)| line).collect();
+        } else {
+            (parts, lines) = found.lines.into_iter().unzip();
+            data_names = found.data;
+        }
+    }
+    let flat = match flatten(&lines, one_segment) {
         Some((reordered, count)) => {
             lines = reordered;
             definitions = count;
@@ -936,6 +1011,9 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
         }
         None => false,
     };
+    // The far procedure the program starts in, and the one being read.
+    let entry = start.as_ref().map_or("main", |(_, name)| name.as_str()).to_owned();
+    let mut far_entry = false;
     for (position, source_line) in lines.into_iter().enumerate() {
         if ended {
             break;
@@ -943,12 +1021,43 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
         if flat {
             section = if position < definitions { "data" } else { "code" };
         }
+        match parts.get(position) {
+            Some(Part::Data(index)) => {
+                section = "data";
+                if *index == bases.len() {
+                    // Each segment starts on a paragraph, and counts from 0.
+                    image.append(&mut data);
+                    image.resize(image.len().next_multiple_of(16), 0);
+                    bases.push(image.len());
+                    consts.insert(data_names[*index].clone(), DATA_SEG_VALUE + (image.len() / 16) as i64);
+                }
+            }
+            Some(Part::Code) => section = "code",
+            Some(Part::Loose) => section = "none",
+            None => {}
+        }
         let line_no = source_line.line;
+        let library = source_line.library;
         let mut text = source_line.text;
         if text.is_empty() {
             continue;
         }
         let outcome: Result<()> = (|| {
+            if let Some(rest) = starts_word(&text, "ASSUME") {
+                for pair in split_top(rest, ',') {
+                    let register = pair.split_once(':').and_then(|(register, name)| {
+                        Some((segidx(&register.trim().to_ascii_uppercase())?, name.trim()))
+                    });
+                    let Some((register, name)) = register else {
+                        return Err(format!("line {line_no}: ASSUME is written like DS:data"));
+                    };
+                    assumed[register as usize] = Some(name.to_ascii_lowercase());
+                }
+                return Ok(());
+            }
+            if segments::is_heading(&text) {
+                return Ok(());
+            }
             if text.starts_with('.') && is_org(&text) {
                 text.remove(0);
             }
@@ -1046,7 +1155,10 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                 }
             }
             if let Some((name, rest)) = extract_identifier_prefix(&text) {
-                if starts_word(rest, "PROC").is_some() {
+                if let Some(kind) = starts_word(rest, "PROC") {
+                    if name.eq_ignore_ascii_case(&entry) {
+                        far_entry = kind.eq_ignore_ascii_case("FAR");
+                    }
                     if section != "code" {
                         errors.push(AsmError {
                             line: line_no,
@@ -1059,6 +1171,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     return Ok(());
                 }
                 if rest.eq_ignore_ascii_case("ENDP") {
+                    far_entry &= !name.eq_ignore_ascii_case(&entry);
                     return Ok(());
                 }
             }
@@ -1134,6 +1247,9 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                             message: format!("duplicate data label '{label}'"),
                         });
                     } else {
+                        if let Some(index) = bases.len().checked_sub(1) {
+                            homes.insert(low.clone(), index);
+                        }
                         data_labels.insert(
                             low,
                             DataLabel {
@@ -1172,7 +1288,15 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                 if !MNEMONICS.contains(&op.as_str()) {
                     errors.push(AsmError {
                         line: line_no,
-                        message: format!("unknown instruction '{op}'"),
+                        message: match op.as_str() {
+                            "PRINT" | "PRINTN" | "PUTC" | "GOTOXY" | "CURSOROFF" | "CURSORON" => {
+                                format!("unknown instruction '{op}': add include 'asm8086.inc' at the top")
+                            }
+                            _ if op.starts_with("DEFINE_") => {
+                                format!("unknown instruction '{op}': add include 'asm8086.inc' at the top")
+                            }
+                            _ => format!("unknown instruction '{op}'"),
+                        },
                     });
                     return Ok(());
                 }
@@ -1181,6 +1305,21 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     for part in split_top(&rest, ',') {
                         ops.push(parse_operand(&part, &ctx(), line_no)?);
                     }
+                }
+                // `ASSUME ES:extra` reaches its variables through ES.
+                for operand in &mut ops {
+                    if let Operand::Mem { seg: seg @ None, name: Some(name), .. } = operand
+                        && let Some(&home) = homes.get(&name.to_ascii_lowercase())
+                    {
+                        let holds = |register: usize| assumed[register].as_deref() == Some(data_names[home].as_str());
+                        if !holds(3) {
+                            *seg = [0u8, 1, 2].into_iter().find(|&register| holds(register as usize));
+                        }
+                    }
+                }
+                // DOS programs leave by returning from a far procedure.
+                if far_entry && op == "RET" {
+                    op = "RETF".into();
                 }
                 let jumps_here = |operand: &Operand| matches!(operand, Operand::Label { name, .. } if name == "$");
                 if (op != "JMP" || ops.len() != 1) && ops.iter().any(jumps_here) {
@@ -1195,6 +1334,7 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     size: 0,
                     bytes: Vec::new(),
                     raw: text.clone(),
+                    library,
                 });
                 return Ok(());
             }
@@ -1214,6 +1354,26 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                 message,
             });
         }
+    }
+
+    // From here on, variables are placed from the start of the first segment.
+    for (name, home) in &homes {
+        if let Some(label) = data_labels.get_mut(name) {
+            label.offset += bases[*home];
+        }
+    }
+    if !bases.is_empty() {
+        image.append(&mut data);
+        data = image;
+    }
+    if full
+        && let Some((line, name)) = &start
+        && !code_labels.contains_key(name)
+    {
+        errors.push(AsmError {
+            line: *line,
+            message: format!("END names '{name}', which is not a label in the code"),
+        });
     }
 
     if errors.is_empty() {
@@ -1237,7 +1397,13 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
                     } else {
                         errors.push(AsmError {
                             line: ins.line,
-                            message: format!("unknown label '{name}'"),
+                            message: match name.as_str() {
+                                "PRINT_STRING" | "PTHIS" | "GET_STRING" | "CLEAR_SCREEN" | "SCAN_NUM"
+                                | "PRINT_NUM" | "PRINT_NUM_UNS" => format!(
+                                    "unknown label '{name}': it needs include 'asm8086.inc' and DEFINE_{name} before END"
+                                ),
+                                _ => format!("unknown label '{name}'"),
+                            },
                         });
                     }
                 }
@@ -1250,6 +1416,18 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
         }
     }
     let code_bytes = lay_out(&mut instructions);
+    // Lines of included files are reported at the program's INCLUDE line.
+    for error in &mut errors {
+        if let Some(origin) = error.line.checked_sub(macros::INCLUDED).and_then(|i| origins.get(i)) {
+            error.message = format!("{} line {}: {}", origin.file, origin.line, error.message);
+            error.line = origin.at;
+        }
+    }
+    for ins in &mut instructions {
+        if let Some(origin) = ins.line.checked_sub(macros::INCLUDED).and_then(|i| origins.get(i)) {
+            ins.line = origin.at;
+        }
+    }
     let mut label_list: Vec<Label> = data_labels
         .iter()
         .map(|(name, label)| Label {
@@ -1258,8 +1436,13 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
         })
         .collect();
     label_list.sort_by_key(|label| label.offset);
-    // A flat program starts at the top, wherever its labels are.
-    let entry_index = if flat { 0 } else { code_labels.get("main").copied().unwrap_or(0) };
+    // A flat program starts at the top, wherever its labels are, unless `END`
+    // names one.
+    let entry_index = match &start {
+        Some((_, name)) if code_labels.contains_key(name) => code_labels[name],
+        _ if flat => 0,
+        _ => code_labels.get("main").copied().unwrap_or(0),
+    };
     Program {
         ok: errors.is_empty(),
         errors,
@@ -1278,6 +1461,56 @@ fn assemble_at(source: &str, flat_data: usize) -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_segments_place_their_variables() {
+        let program = assemble(
+            "#make_EXE#\nTITLE demo\nname \"demo\"\ndata segment\nmsg db 'Hi$'\nends\nextra segment\nother db 7\ncopy db 3 dup(?)\nextra ends\nstack segment\ndw 128 dup(0)\nends\ncode segment\nassume cs:code, ds:data, es:extra\nhelp: ret\nstart: mov ax, data\nmov bx, extra\nmov cx, stack\nlea di, copy\nmov al, other\nmov ah, msg\nends\nend start",
+        );
+        assert!(program.ok, "{:?}", program.errors);
+        assert!(!program.flat);
+        assert_eq!((program.stack_size, program.entry_index), (256, 1));
+        // The second segment starts on the next paragraph and counts from 0.
+        assert_eq!((program.data[16], program.data_labels["other"].offset), (7, 16));
+        let imm = |at: usize| match program.instructions[at].ops[1] {
+            Operand::Imm { value } => value,
+            _ => panic!("not a number"),
+        };
+        assert_eq!((imm(1), imm(2), imm(3)), (0x800, 0x801, 0x900));
+        assert!(matches!(program.instructions[4].ops[1], Operand::Mem { disp: 1, seg: Some(0), .. }));
+        assert!(matches!(program.instructions[5].ops[1], Operand::Mem { disp: 0, seg: Some(0), .. }));
+        assert!(matches!(program.instructions[6].ops[1], Operand::Mem { disp: 0, seg: None, .. }));
+    }
+
+    #[test]
+    fn one_segment_is_a_com_program_and_a_far_main_returns_far() {
+        let com = assemble(
+            "code segment\nassume cs:code, ds:code\norg 100h\nstart: jmp go\nmsg db 'x'\ngo: mov dl, msg\nret\ncode ends\nend start",
+        );
+        assert!(com.ok && com.flat, "{:?}", com.errors);
+        let far = assemble(
+            "cs1 segment\nassume cs:cs1, ds:ds1\nmain proc far\npush ds\nmov ax, 0\npush ax\ncall sub1\nret\nmain endp\nsub1 proc near\nret\nsub1 endp\ncs1 ends\nds1 segment\nn dw 5\nds1 ends\nend main",
+        );
+        assert!(far.ok, "{:?}", far.errors);
+        let ops: Vec<&str> = far.instructions.iter().map(|ins| ins.op.as_str()).collect();
+        assert_eq!(ops, ["PUSH", "MOV", "PUSH", "CALL", "RETF", "RET"]);
+    }
+
+    #[test]
+    fn segment_mistakes_are_reported_on_their_lines() {
+        for (source, line, message) in [
+            ("a segment\nx db 1\nb ends\nend", 3, "closes the segment 'a'"),
+            ("code segment\nmov ax, 1\nend", 1, "has no ENDS"),
+            ("code segment\nmov ax, 1\nends\nends\nend", 4, "ENDS without a SEGMENT"),
+            ("code segment\nmov ax, 1\nends\nend begin", 4, "not a label"),
+            ("x db 1\ncode segment\nret\nends\nend", 1, "outside every segment"),
+        ] {
+            let program = assemble(source);
+            assert!(!program.ok, "{source}");
+            assert_eq!(program.errors[0].line, line, "{source}");
+            assert!(program.errors[0].message.contains(message), "{:?}", program.errors);
+        }
+    }
 
     #[test]
     fn dollar_is_the_current_data_offset() {

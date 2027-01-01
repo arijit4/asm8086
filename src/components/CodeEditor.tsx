@@ -18,6 +18,7 @@ import { asmLanguage } from "../editor/asm8086";
 import { suggest } from "../editor/completion";
 import { mapColumn } from "../editor/cursor";
 import { installRegexReplace } from "../editor/regexReplace";
+import { isMac } from "../keys";
 
 installRegexReplace();
 
@@ -110,7 +111,7 @@ function editorItems(view: EditorView, actions: EditorActions): ContextItem[] {
   };
   return [
     { text: "Undo", accelerator: "CmdOrCtrl+Z", enabled: undoDepth(view.state) > 0, action: then(() => undo(view)) },
-    { text: "Redo", accelerator: "CmdOrCtrl+Y", enabled: redoDepth(view.state) > 0, action: then(() => redo(view)) },
+    { text: "Redo", accelerator: isMac ? "CmdOrCtrl+Shift+Z" : "CmdOrCtrl+Y", enabled: redoDepth(view.state) > 0, action: then(() => redo(view)) },
     "separator",
     {
       text: "Cut",
@@ -155,7 +156,7 @@ const completions = (source: CompletionSource) => autocompletion({ override: [so
 
 /* `:w` in Vim mode saves through the app's normal save flow. */
 Vim.defineEx("write", "w", () => {
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: !isMac, metaKey: isMac }));
 });
 
 export default function CodeEditor({
